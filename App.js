@@ -122,7 +122,7 @@ function Main() {
   if (!settings.onboarded) {
     return (
       <View style={[root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-        <View style={frame}><Onboarding c={c} initial={settings} onDone={update} /></View>
+        <View style={frame}><Onboarding c={c} initial={settings} data={data} onDone={update} /></View>
       </View>
     );
   }
@@ -155,7 +155,7 @@ function Main() {
           {tab === 'all' ? <AllScreen c={c} data={data} settings={settings} now={now} /> : null}
           {tab === 'news' ? <NewsScreen c={c} /> : null}
           {tab === 'settings' ? (
-            <SettingsScreen c={c} settings={settings} onChange={update} onPreview={preview} onChangeQueue={() => setPicker(true)}
+            <SettingsScreen c={c} settings={settings} data={data} onChange={update} onPreview={preview} onChangeQueue={() => setPicker(true)}
               onReset={() => { remove(KEY); setSettings({ ...DEFAULTS }); setTab('my'); }} />
           ) : null}
         </View>
@@ -173,7 +173,7 @@ function Main() {
           })}
         </View>
       </View>
-      <QueuePicker c={c} visible={picker} settings={settings} onPick={pick} onClose={() => setPicker(false)} />
+      <QueuePicker c={c} visible={picker} settings={settings} data={data} onPick={pick} onClose={() => setPicker(false)} />
       <Toast c={c} toast={toast} onHide={() => setToast(null)} />
       <StatusBar style="auto" />
     </View>

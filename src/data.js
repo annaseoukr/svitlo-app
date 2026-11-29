@@ -41,6 +41,14 @@ export const OPERATORS = {
   dtek: { id: 'dtek', short: 'ДТЕК', long: 'ДТЕК Дніпровські електромережі', source: 'https://t.me/dtek_ua' },
 };
 
+// ДТЕК з 28.11.2026 складає графік окремо для кожного будинку — без черг. Режим приходить із сайту.
+export function opMode(data, op) {
+  const o = data?.operators?.[op];
+  return o?.mode === 'individual'
+    ? { individual: true, url: o.check_url || CHECK_URLS[op], notice: o.notice || '' }
+    : { individual: false, url: CHECK_URLS[op], notice: '' };
+}
+
 export const QUEUES = ['1.1', '1.2', '2.1', '2.2', '3.1', '3.2', '4.1', '4.2', '5.1', '5.2', '6.1', '6.2'];
 
 // Інтервали черги → [{s, e, from, to}] у хвилинах; кінець "00:00" = кінець доби.
@@ -122,10 +130,9 @@ export function demoData() {
         [today]: day('cek', 0, `${yesterday}T21:05:00+02:00`, OPERATORS.cek.source),
         ...(tomorrowPublished ? { [tomorrow]: day('cek', 1, `${today}T20:05:00+02:00`, OPERATORS.cek.source) } : {}),
       } },
-      dtek: { days: {
-        [today]: day('dtek', 0, `${yesterday}T22:10:00+02:00`, OPERATORS.dtek.source),
-        ...(tomorrowPublished ? { [tomorrow]: day('dtek', 1, `${today}T20:40:00+02:00`, OPERATORS.dtek.source) } : {}),
-      } },
+      // ДТЕК з 28.11.2026 — без черг, як на сайті
+      dtek: { days: {}, mode: 'individual', check_url: CHECK_URLS.dtek,
+        notice: 'ДТЕК більше не ділить споживачів на черги: графік складають окремо для кожного будинку. Перевіряйте свій за адресою — графік на наступну добу зʼявляється щовечора і може змінюватися протягом дня.' },
     },
     alerts: [],
   };

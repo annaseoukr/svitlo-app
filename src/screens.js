@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
 import { BrandCross, Btn, Card, ExtLink, Label, Legend, QueueGrid, Segmented, Strip, T, ToggleRow } from './components';
-import { CHECK_URLS, OPERATORS, QUEUES, SITE, SITE_NEWS, loadNews, norm, statusNow } from './data';
+import { CHECK_URLS, OPERATORS, QUEUES, SITE, SITE_NEWS, loadNews, norm, opMode, statusNow } from './data';
 import { notificationsAvailable, openNotificationSettings } from './reminders';
 import { addDays, fmtDate, fmtDuration, fmtUpdated, weekday } from './time';
 
@@ -79,7 +79,7 @@ export function HelpScreen({ c, topic, operator = 'cek', onBack }) {
 }
 
 // ---------------- Швидка зміна черги ----------------
-export function QueuePicker({ c, visible, settings, onPick, onClose }) {
+export function QueuePicker({ c, visible, settings, data, onPick, onClose }) {
   const [op, setOp] = useState(settings?.operator || 'cek');
   const [help, setHelp] = useState(false);
   useEffect(() => { if (visible) { setOp(settings?.operator || 'cek'); setHelp(false); } }, [visible]);
@@ -99,8 +99,17 @@ export function QueuePicker({ c, visible, settings, onPick, onClose }) {
                 </Pressable>
               </View>
               <Segmented c={c} options={[{ value: 'cek', label: 'ЦЕК' }, { value: 'dtek', label: 'ДТЕК' }]} value={op} onChange={setOp} />
-              <QueueGrid c={c} queues={QUEUES} value={op === settings?.operator ? settings?.queue : null} onChange={(q) => onPick(op, q)} />
-              <UnsureButton c={c} label="Я не знаю свою чергу" onPress={() => setHelp(true)} />
+              {opMode(data, op).individual ? (
+                <View style={{ gap: 12 }}>
+                  <T c={c} style={{ color: c.muted }}>{OPERATORS[op].short} більше не ділить споживачів на черги — графік перевіряють за адресою.</T>
+                  <Btn c={c} label={`Мій постачальник — ${OPERATORS[op].short}`} onPress={() => onPick(op, settings?.queue || QUEUES[0])} />
+                </View>
+              ) : (
+                <>
+                  <QueueGrid c={c} queues={QUEUES} value={op === settings?.operator ? settings?.queue : null} onChange={(q) => onPick(op, q)} />
+                  <UnsureButton c={c} label="Я не знаю свою чергу" onPress={() => setHelp(true)} />
+                </>
+              )}
             </ScrollView>
           )}
         </View>
@@ -147,11 +156,12 @@ function Intro({ c, onStart }) {
   );
 }
 
-export function Onboarding({ c, initial, onDone }) {
+export function Onboarding({ c, initial, data, onDone }) {
   const [step, setStep] = useState(-1); // -1 — вступ
   const [help, setHelp] = useState(null); // 'operator' | 'queue'
   const [s, setS] = useState(initial);
   const total = 3;
+  const individual = opMode(data, s.operator).individual;
 
   if (step === -1) return <Intro c={c} onStart={() => setStep(0)} />;
   if (help) return <HelpScreen c={c} topic={help} operator={s.operator} onBack={() => setHelp(null)} />;
@@ -189,17 +199,27 @@ export function Onboarding({ c, initial, onDone }) {
 
       {step === 1 ? (
         <View style={{ gap: 14 }}>
-          <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>Ваша черга</T>
-          <T c={c} style={{ color: c.muted }}>Оберіть чергу {OPERATORS[s.operator].short}. Її можна змінити будь-коли в налаштуваннях.</T>
-          <QueueGrid c={c} queues={QUEUES} value={s.queue} onChange={(q) => setS({ ...s, queue: q })} />
-          <UnsureButton c={c} label="Я не знаю свою чергу" onPress={() => setHelp('queue')} />
+          {individual ? (
+            <>
+              <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>Черга не потрібна</T>
+              <T c={c} style={{ color: c.muted }}>{opMode(data, s.operator).notice || `${OPERATORS[s.operator].short} складає графік окремо для кожного будинку.`}</T>
+              <T c={c} style={{ color: c.muted }}>Застосунок покаже посилання, де перевірити графік за адресою, і повідомить про екстрені відключення.</T>
+            </>
+          ) : (
+            <>
+              <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>Ваша черга</T>
+              <T c={c} style={{ color: c.muted }}>Оберіть чергу {OPERATORS[s.operator].short}. Її можна змінити будь-коли в налаштуваннях.</T>
+              <QueueGrid c={c} queues={QUEUES} value={s.queue} onChange={(q) => setS({ ...s, queue: q })} />
+              <UnsureButton c={c} label="Я не знаю свою чергу" onPress={() => setHelp('queue')} />
+            </>
+          )}
         </View>
       ) : null}
 
       {step === 2 ? (
         <View style={{ gap: 14 }}>
           <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>Сповіщення</T>
-          <T c={c} style={{ color: c.muted }}>Надсилатимемо лише те, що стосується черги {s.queue}, зі стандартним звуком сповіщення.</T>
+          <T c={c} style={{ color: c.muted }}>{individual ? `Надсилатимемо екстрені відключення й важливі зміни ${OPERATORS[s.operator].short}.` : `Надсилатимемо лише те, що стосується черги ${s.queue}, зі стандартним звуком сповіщення.`}</T>
           <Card c={c} style={{ paddingVertical: 6 }}>
             <ToggleRow c={c} label="Новий графік і зміни" hint="Щойно оператор опублікує або змінить графік" value={s.notifyChanges} onChange={(v) => setS({ ...s, notifyChanges: v })} />
             <ToggleRow c={c} label="Екстрені відключення" hint="Коли графіки перестають діяти" value={s.notifyEmergency} onChange={(v) => setS({ ...s, notifyEmergency: v })} />
@@ -226,6 +246,24 @@ export function Onboarding({ c, initial, onDone }) {
 }
 
 // ---------------- Мій графік ----------------
+// ДТЕК без черг: графік окремий для кожного будинку, тож не вгадуємо «є світло чи ні».
+function IndividualCard({ c, op, mode }) {
+  return (
+    <View style={{ gap: 12 }}>
+      <View style={{ backgroundColor: c.surface, borderRadius: 22, padding: 20, gap: 8, borderWidth: 1, borderColor: c.line }} accessibilityRole="summary">
+        <T c={c} display style={{ fontSize: 28, lineHeight: 34, fontWeight: '900' }}>Графік за адресою</T>
+        <T c={c} style={{ fontSize: 17, lineHeight: 24 }}>
+          {mode.notice || `${op} більше не ділить споживачів на черги: графік складають окремо для кожного будинку.`}
+        </T>
+      </View>
+      <ExtLink href={mode.url} style={{ backgroundColor: c.accent, borderRadius: 14, minHeight: 56, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 }}>
+        <T c={c} style={{ color: c.accentInk, fontWeight: '700', textAlign: 'center' }}>Перевірити свій графік на сайті {op}</T>
+      </ExtLink>
+      <T c={c} style={{ color: c.muted, fontSize: 14 }}>Екстрені відключення й важливі зміни {op} покажемо тут і надішлемо сповіщенням.</T>
+    </View>
+  );
+}
+
 function StatusCard({ c, st, op, emergency }) {
   let title; let line; let extra; let dark = false;
   if (emergency) {
@@ -371,6 +409,25 @@ export function MyScreen({ c, data, settings, now, alerts = [], onChangeQueue })
   const showDate = which === 'today' ? today : tomorrow;
   // Екстрені відключення (з новини плагіна або повідомлення редакції) змінюють головний статус.
   const emergency = alerts.find((a) => (a.kind || 'emergency') === 'emergency') || null;
+  const mode = opMode(data, settings.operator);
+
+  if (mode.individual) {
+    return (
+      <Screen c={c}>
+        {alerts.map((a) => <AlertBanner key={a.id} c={c} alert={a} />)}
+        <Pressable onPress={onChangeQueue} accessibilityRole="button" accessibilityLabel="Змінити постачальника"
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Label c={c}>{op.long}</Label>
+            <T c={c} display style={{ fontSize: 24, lineHeight: 30 }}>Без черг</T>
+          </View>
+          <T c={c} style={{ color: c.accent, fontWeight: '600' }}>Змінити</T>
+        </Pressable>
+        {emergency ? <StatusCard c={c} st={st} op={op.short} emergency={emergency} /> : null}
+        <IndividualCard c={c} op={op.short} mode={mode} />
+      </Screen>
+    );
+  }
 
   return (
     <Screen c={c}>
@@ -414,16 +471,23 @@ export function AllScreen({ c, data, settings, now }) {
   const date = which === 'today' ? today : addDays(today, 1);
   const day = data?.operators?.[opId]?.days?.[date];
   const op = OPERATORS[opId];
+  const mode = opMode(data, opId);
 
   return (
     <Screen c={c}>
       <T c={c} display style={{ fontSize: 24, lineHeight: 30 }}>Усі черги</T>
       <Segmented c={c} options={OP_OPTIONS} value={opId} onChange={setOp} />
-      <Segmented c={c} value={which} onChange={setWhich} options={[
+      {mode.individual ? null : <Segmented c={c} value={which} onChange={setWhich} options={[
         { value: 'today', label: 'Сьогодні', sub: fmtDate(today) },
         { value: 'tomorrow', label: 'Завтра', sub: fmtDate(addDays(today, 1)) },
-      ]} />
-      {!day ? (
+      ]} />}
+      {mode.individual ? (
+        <Card c={c} style={{ gap: 10 }}>
+          <T c={c} style={{ fontWeight: '700' }}>{op.short} більше не публікує графіки за чергами</T>
+          <T c={c} style={{ color: c.muted }}>{mode.notice || 'Графік складають окремо для кожного будинку.'}</T>
+          <ExtLink href={mode.url}><T c={c} style={{ color: c.accent, fontWeight: '700' }}>Перевірити графік за адресою ›</T></ExtLink>
+        </Card>
+      ) : !day ? (
         <Card c={c} style={{ gap: 4 }}><T c={c} style={{ fontWeight: '700' }}>Графік на {fmtDate(date)} ще не опублікували</T><T c={c} style={{ color: c.muted }}>Стежте за оновленнями.</T></Card>
       ) : day.status === 'cancelled' ? (
         <Card c={c}><T c={c} style={{ fontWeight: '700' }}>Відключення на {fmtDate(date)} скасовано</T></Card>
@@ -507,8 +571,9 @@ export function NewsScreen({ c }) {
 }
 
 // ---------------- Налаштування ----------------
-export function SettingsScreen({ c, settings, onChange, onReset, onPreview, onChangeQueue }) {
+export function SettingsScreen({ c, settings, data, onChange, onReset, onPreview, onChangeQueue }) {
   const set = (patch) => onChange({ ...settings, ...patch });
+  const individual = opMode(data, settings.operator).individual;
   return (
     <Screen c={c}>
       <T c={c} display style={{ fontSize: 24, lineHeight: 30 }}>Налаштування</T>
@@ -519,7 +584,7 @@ export function SettingsScreen({ c, settings, onChange, onReset, onPreview, onCh
           <Card c={c} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <T c={c} style={{ color: c.muted, fontSize: 14 }}>{OPERATORS[settings.operator].long}</T>
-              <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>Черга {settings.queue}</T>
+              <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>{individual ? 'Графік за адресою' : `Черга ${settings.queue}`}</T>
             </View>
             <T c={c} style={{ color: c.accent, fontWeight: '700' }}>Змінити</T>
           </Card>
@@ -529,7 +594,7 @@ export function SettingsScreen({ c, settings, onChange, onReset, onPreview, onCh
       <View style={{ gap: 10 }}>
         <Label c={c}>Сповіщення</Label>
         <Card c={c} style={{ paddingVertical: 6 }}>
-          <ToggleRow c={c} label="Новий графік і зміни" hint={`Для черги ${settings.queue}`} value={settings.notifyChanges} onChange={(v) => set({ notifyChanges: v })} />
+          <ToggleRow c={c} label="Новий графік і зміни" hint={individual ? `${OPERATORS[settings.operator].short} зараз не публікує графіки за чергами` : `Для черги ${settings.queue}`} value={settings.notifyChanges} onChange={(v) => set({ notifyChanges: v })} />
           <View style={{ height: 1, backgroundColor: c.line }} />
           <ToggleRow c={c} label="Екстрені відключення" hint="Окремий гучніший сигнал і повідомлення на головному екрані" value={settings.notifyEmergency} onChange={(v) => set({ notifyEmergency: v })} />
         </Card>
