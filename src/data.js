@@ -41,12 +41,25 @@ export const OPERATORS = {
   dtek: { id: 'dtek', short: 'ДТЕК', long: 'ДТЕК Дніпровські електромережі', source: 'https://t.me/dtek_ua' },
 };
 
-// ДТЕК з 28.11.2026 складає графік окремо для кожного будинку — без черг. Режим приходить із сайту.
+// Режим оператора приходить із сайту. ДТЕК з 29.11.2026 — 18 груп (1.1–18.1): групу дізнаються за адресою,
+// графік спільний для групи. individual — запасний режим, коли сайт графіків ДТЕК не публікує.
 export function opMode(data, op) {
   const o = data?.operators?.[op];
-  return o?.mode === 'individual'
-    ? { individual: true, url: o.check_url || CHECK_URLS[op], notice: o.notice || '' }
-    : { individual: false, url: CHECK_URLS[op], notice: '' };
+  const list = Array.isArray(o?.queue_list) && o.queue_list.length ? o.queue_list : QUEUES;
+  const groups = list.length > QUEUES.length;
+  return {
+    individual: o?.mode === 'individual',
+    url: o?.check_url || CHECK_URLS[op], notice: o?.notice || '',
+    queues: list, groups,
+    word: groups ? 'Група' : 'Черга', acc: groups ? 'групу' : 'чергу', gen: groups ? 'групи' : 'черги',
+  };
+}
+
+// Людина ще не обрала нову групу ДТЕК: стара черга (1.1–6.2) до нових груп не має стосунку.
+export function needsGroup(data, s) {
+  if (!s) return false;
+  const m = opMode(data, s.operator);
+  return m.groups && !m.individual && (!s.dtekGroups || !m.queues.includes(s.queue));
 }
 
 export const QUEUES = ['1.1', '1.2', '2.1', '2.2', '3.1', '3.2', '4.1', '4.2', '5.1', '5.2', '6.1', '6.2'];
@@ -82,11 +95,13 @@ export function statusNow(today, tomorrow, queue, nowMin) {
 }
 
 // ---------- Демо-дані ----------
+const GROUPS18 = Array.from({ length: 18 }, (_, i) => `${i + 1}.1`);
 function genDay(op, dayIndex) {
   const queues = {};
+  const list = op === 'dtek' ? GROUPS18 : QUEUES;
   const shift = op === 'cek' ? 0 : 1;
   const half = op === 'dtek' ? 30 : 0;
-  QUEUES.forEach((q, i) => {
+  list.forEach((q, i) => {
     const g = Math.floor(i / 2);
     const sub = i % 2;
     const start = ((g * 2 + dayIndex * 3 + shift) % 12) * 60 + sub * 60 + half;
@@ -130,9 +145,13 @@ export function demoData() {
         [today]: day('cek', 0, `${yesterday}T21:05:00+02:00`, OPERATORS.cek.source),
         ...(tomorrowPublished ? { [tomorrow]: day('cek', 1, `${today}T20:05:00+02:00`, OPERATORS.cek.source) } : {}),
       } },
-      // ДТЕК з 28.11.2026 — без черг, як на сайті
-      dtek: { days: {}, mode: 'individual', check_url: CHECK_URLS.dtek,
-        notice: 'ДТЕК більше не ділить споживачів на черги: графік складають окремо для кожного будинку. Перевіряйте свій за адресою — графік на наступну добу зʼявляється щовечора і може змінюватися протягом дня.' },
+      // ДТЕК з 29.11.2026 — 18 груп, як на сайті
+      dtek: { queue_list: GROUPS18, check_url: CHECK_URLS.dtek,
+        notice: 'ДТЕК закріпив кожну адресу за однією з 18 груп. Дізнайтеся свою групу за адресою на сайті ДТЕК.',
+        days: {
+        [today]: day('dtek', 0, `${yesterday}T22:10:00+02:00`, OPERATORS.dtek.source),
+        ...(tomorrowPublished ? { [tomorrow]: day('dtek', 1, `${today}T20:40:00+02:00`, OPERATORS.dtek.source) } : {}),
+      } },
     },
     alerts: [],
   };

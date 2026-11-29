@@ -83,7 +83,7 @@ export function QueueGrid({ c, queues, value, onChange }) {
             key={q}
             onPress={() => onChange(q)}
             accessibilityRole="button"
-            accessibilityLabel={`Черга ${q}`}
+            accessibilityLabel={`${queues.length > 12 ? 'Група' : 'Черга'} ${q}`}
             accessibilityState={{ selected: active }}
             style={{ width: '31%', flexGrow: 1, minHeight: 56, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: active ? c.accent : c.surface, borderWidth: 1, borderColor: active ? c.accent : c.line }}
           >

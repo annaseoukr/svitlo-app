@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Animated, Platform, Pressable, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BrandCross, T } from './src/components';
-import { OPERATORS, loadSchedule, norm } from './src/data';
+import { OPERATORS, loadSchedule, norm, needsGroup, opMode } from './src/data';
 import { AllScreen, MyScreen, NewsScreen, Onboarding, QueuePicker, SettingsScreen } from './src/screens';
 import { registerBackground } from './src/background';
 import { applyUpdateIfAny } from './src/updates';
@@ -88,10 +88,12 @@ function Main() {
   }, []);
 
   // Нагадування перед відключенням перепланувати, коли змінилися черга, налаштування чи графік.
-  useEffect(() => { scheduleReminders(settings, data); }, [settings, data]);
+  // Людина з ДТЕК ще не обрала нову групу (з 29.11.2026 — 18 груп): без нагадувань і сповіщень про зміни для старої черги
+  const eff = settings && needsGroup(data, settings) ? { ...settings, queue: '' } : settings;
+  useEffect(() => { scheduleReminders(eff, data); }, [settings, data]);
 
   // Сайт має знати, куди й про що надсилати сповіщення; фонове оновлення графіка — для нагадувань.
-  useEffect(() => { if (settings?.onboarded) { registerPush(settings); registerBackground(); } }, [settings]);
+  useEffect(() => { if (settings?.onboarded) { registerPush(eff); registerBackground(); } }, [settings, eff?.queue]);
 
   // Екстрені відключення приходять у даних (alerts): банер і статус на головному екрані.
   // Сповіщення надсилає сайт; якщо push ще не дійшов, застосунок покаже його сам — один раз.
@@ -107,12 +109,16 @@ function Main() {
   const preview = () => {
     const op = OPERATORS[settings.operator].short;
     const m = settings.remind || 15;
-    const t = { title: `Через ${m} хв відключення`, body: `Так виглядатимуть нагадування · черга ${settings.queue} · ${op}` };
+    const t = { title: `Через ${m} хв відключення`, body: `Так виглядатимуть нагадування · ${opMode(data, settings.operator).gen === 'групи' ? 'група' : 'черга'} ${settings.queue} · ${op}` };
     if (!notificationsAvailable) { setToast(t); return; }
     sendTest(t.title, t.body).then((ok) => { if (!ok) setToast(t); });
   };
 
-  const pick = (operator, queue) => { update({ ...settings, operator, queue }); setPicker(false); };
+  const pick = (operator, queue) => {
+    const groups = opMode(data, operator).groups;
+    update({ ...settings, operator, queue, dtekGroups: groups ? true : settings.dtekGroups });
+    setPicker(false);
+  };
 
   const root = { flex: 1, backgroundColor: c.bg };
   const frame = { flex: 1, width: '100%', maxWidth: 560, alignSelf: 'center' };

@@ -4,7 +4,7 @@
 //  - Звичайні сповіщення: один нейтральний звук і вібрація. Екстрені — окремий гучніший звук, змінити не можна.
 import Constants from 'expo-constants';
 import { Linking, Platform } from 'react-native';
-import { OPERATORS, SITE_API, norm } from './data';
+import { OPERATORS, SITE_API, needsGroup, norm, opMode } from './data';
 import { load, save } from './storage';
 import { addDays, fmtMin, kyivNow } from './time';
 
@@ -69,8 +69,10 @@ export async function scheduleReminders(settings, data) {
   try {
     await N.cancelAllScheduledNotificationsAsync();
     if (!settings.remind && !settings.remindOn) return;
+    if (needsGroup(data, settings)) return; // ДТЕК: стара черга не діє, поки людина не обрала нову групу
     if (!(await ensureReady())) return;
     const op = OPERATORS[settings.operator];
+    const word = opMode(data, settings.operator).word;
     const days = data.operators?.[settings.operator]?.days || {};
     const today = kyivNow().date;
     const now = Date.now();
@@ -93,12 +95,12 @@ export async function scheduleReminders(settings, data) {
         // перед вимкненням (якщо світла не було вже з учорашнього вечора — не нагадуємо)
         if (settings.remind && !(iv.s === 0 && prevEndsAtMidnight)) {
           await at(date, iv.s - settings.remind, `Через ${settings.remind} хв відключення`,
-            `Черга ${settings.queue} · ${op.short} · ${iv.from}–${iv.to}`);
+            `${word} ${settings.queue} · ${op.short} · ${iv.from}–${iv.to}`);
         }
         // перед увімкненням (якщо відключення не триває далі через північ)
         if (settings.remindOn && !(iv.e === 1440 && nextStartsAtMidnight)) {
           await at(date, iv.e - settings.remindOn, `Через ${settings.remindOn} хв увімкнуть світло`,
-            `Черга ${settings.queue} · ${op.short} · за графіком о ${fmtMin(iv.e)}`);
+            `${word} ${settings.queue} · ${op.short} · за графіком о ${fmtMin(iv.e)}`);
         }
       }
     }
