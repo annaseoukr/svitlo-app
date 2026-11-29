@@ -4,6 +4,7 @@ import { AppState, Animated, Platform, Pressable, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BrandCross, T } from './src/components';
 import { OPERATORS, loadSchedule, norm, needsGroup, opMode } from './src/data';
+import { groupFor } from './src/address';
 import { AllScreen, MyScreen, NewsScreen, Onboarding, QueuePicker, SettingsScreen } from './src/screens';
 import { registerBackground } from './src/background';
 import { applyUpdateIfAny } from './src/updates';
@@ -114,11 +115,25 @@ function Main() {
     sendTest(t.title, t.body).then((ok) => { if (!ok) setToast(t); });
   };
 
-  const pick = (operator, queue) => {
+  const pick = (operator, queue, addr = null) => {
     const groups = opMode(data, operator).groups;
-    update({ ...settings, operator, queue, dtekGroups: groups ? true : settings.dtekGroups });
+    update({ ...settings, operator, queue, addr: groups ? addr : null, addrCheckedAt: addr ? Date.now() : 0, dtekGroups: groups ? true : settings.dtekGroups });
     setPicker(false);
   };
+
+  // ДТЕК може перенести будинок в іншу групу. Якщо адресу вказано — раз на 6 год звіряємо групу з довідником YASNO
+  // і, якщо вона змінилася, оновлюємо її самі та кажемо про це людині.
+  useEffect(() => {
+    const s = settings;
+    if (!s?.onboarded || s.operator !== 'dtek' || !s.addr || !data) return;
+    if (Date.now() - (s.addrCheckedAt || 0) < 6 * 3600000) return;
+    const list = opMode(data, 'dtek').queues;
+    groupFor(s.addr).then((g) => {
+      if (!g || !list.includes(g)) { update({ ...s, addrCheckedAt: Date.now() }); return; }
+      update({ ...s, queue: g, dtekGroups: true, addrCheckedAt: Date.now() });
+      if (g !== s.queue) setToast({ title: `Ваша група тепер ${g}`, body: `ДТЕК переніс адресу ${s.addr.street}, ${s.addr.house} з групи ${s.queue} у групу ${g}.` });
+    }).catch(() => {});
+  }, [settings?.addr?.houseId, data?.generated_at]);
 
   const root = { flex: 1, backgroundColor: c.bg };
   const frame = { flex: 1, width: '100%', maxWidth: 560, alignSelf: 'center' };
@@ -157,7 +172,7 @@ function Main() {
         </View>
 
         <View style={{ flex: 1 }}>
-          {tab === 'my' ? <MyScreen c={c} data={data} settings={settings} now={now} alerts={alerts} onChangeQueue={() => setPicker(true)} /> : null}
+          {tab === 'my' ? <MyScreen c={c} data={data} settings={settings} now={now} alerts={alerts} onChangeQueue={() => setPicker(true)} onFindAddress={() => setPicker('address')} /> : null}
           {tab === 'all' ? <AllScreen c={c} data={data} settings={settings} now={now} /> : null}
           {tab === 'news' ? <NewsScreen c={c} /> : null}
           {tab === 'settings' ? (
@@ -179,7 +194,7 @@ function Main() {
           })}
         </View>
       </View>
-      <QueuePicker c={c} visible={picker} settings={settings} data={data} onPick={pick} onClose={() => setPicker(false)} />
+      <QueuePicker c={c} visible={!!picker} address={picker === 'address'} settings={settings} data={data} onPick={pick} onClose={() => setPicker(false)} />
       <Toast c={c} toast={toast} onHide={() => setToast(null)} />
       <StatusBar style="auto" />
     </View>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { DNIPRO, addrLabel, groupFor, searchCities, searchHouses, searchStreets } from './address';
 import { BrandCross, Btn, Card, ExtLink, Label, Legend, QueueGrid, Segmented, Strip, T, ToggleRow } from './components';
-import { CHECK_URLS, OPERATORS, QUEUES, SITE, SITE_NEWS, findGroups, loadNews, needsGroup, norm, opMode, statusNow } from './data';
+import { CHECK_URLS, OPERATORS, QUEUES, SITE, SITE_NEWS, loadNews, needsGroup, norm, opMode, statusNow } from './data';
 import { notificationsAvailable, openNotificationSettings } from './reminders';
 import { addDays, fmtDate, fmtDuration, fmtUpdated, weekday } from './time';
 
@@ -78,96 +79,135 @@ export function HelpScreen({ c, topic, operator = 'cek', onBack }) {
   );
 }
 
-// ---------------- Знайти групу ДТЕК за таблицею з сайту ДТЕК ----------------
-const HOUR_STATES = [
-  { label: 'Світло є' }, { label: 'Світла немає' }, { label: 'Немає перші 30 хв' }, { label: 'Немає другі 30 хв' },
-];
-function HourCell({ c, h, st, onPress }) {
-  const off = c.ink, on = c.surface;
-  const top = st === 1 || st === 2 ? off : on;
-  const bottom = st === 1 || st === 3 ? off : on;
-  const pad = (n) => String(n).padStart(2, '0');
+// ---------------- Група ДТЕК за адресою ----------------
+function Field({ c, label, value, onChange, placeholder, autoFocus }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${pad(h)}–${pad(h + 1)}: ${HOUR_STATES[st].label}`}
-      style={{ width: '23%', flexGrow: 1, minHeight: 54, borderRadius: 10, borderWidth: 1, borderColor: c.line, overflow: 'hidden' }}>
-      <View style={{ flex: 1, backgroundColor: top }} />
-      <View style={{ flex: 1, backgroundColor: bottom }} />
-      <View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
-        <T c={c} style={{ fontWeight: '700', fontSize: 15, color: st === 1 ? c.bg : c.ink, backgroundColor: st === 2 || st === 3 ? c.surface : 'transparent', paddingHorizontal: 4, borderRadius: 4, fontVariant: ['tabular-nums'] }}>{pad(h)}–{pad(h + 1)}</T>
-      </View>
-    </Pressable>
+    <View style={{ gap: 6 }}>
+      <T c={c} style={{ fontWeight: '600' }}>{label}</T>
+      <TextInput value={value} onChangeText={onChange} placeholder={placeholder} autoFocus={autoFocus} autoCorrect={false}
+        placeholderTextColor={c.muted}
+        style={{ minHeight: 52, borderRadius: 14, borderWidth: 1, borderColor: c.line, backgroundColor: c.surface, color: c.ink, paddingHorizontal: 14, fontSize: 17 }} />
+    </View>
   );
 }
 
-export function GroupFinder({ c, data, op = 'dtek', onPick, onBack }) {
-  const days = data?.operators?.[op]?.days || {};
-  const dates = Object.keys(days).filter((d) => days[d]?.status !== 'cancelled').sort();
-  const [date, setDate] = useState(dates[0] || null);
-  const [marks, setMarks] = useState({});
-  const url = opMode(data, op).url;
-  const name = OPERATORS[op].short;
+function Suggest({ c, items, onPick }) {
+  if (!items.length) return null;
+  return (
+    <Card c={c} style={{ paddingVertical: 4, paddingHorizontal: 0 }}>
+      {items.slice(0, 8).map((it, i) => (
+        <Pressable key={it.id} onPress={() => onPick(it)} accessibilityRole="button"
+          style={({ pressed }) => ({ paddingVertical: 13, paddingHorizontal: 16, borderTopWidth: i ? 1 : 0, borderTopColor: c.line, opacity: pressed ? 0.6 : 1 })}>
+          <T c={c} style={{ fontSize: 17 }}>{it.value}</T>
+        </Pressable>
+      ))}
+    </Card>
+  );
+}
 
-  if (!dates.length) {
-    return (
-      <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
-        <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>Знайти групу за графіком</T>
-        <T c={c} style={{ color: c.muted }}>Графік груп {name} на сьогодні й завтра ще не опублікували. Спробуйте пізніше.</T>
-        <Btn c={c} kind="secondary" label="Повернутися" onPress={onBack} />
-      </ScrollView>
-    );
-  }
-  const cur = marks[date] || new Array(24).fill(0);
-  const tap = (h) => { const n = [...cur]; n[h] = (n[h] + 1) % 4; setMarks({ ...marks, [date]: n }); };
-  const { dates: used, results } = findGroups(data, op, marks);
-  const exact = results.filter((r) => r.diff === 0);
-  const close = exact.length ? [] : results.filter((r) => r.diff <= 2).slice(0, 3);
+// Пошук із затримкою: запит іде, коли людина на мить перестала друкувати
+function useSearch(fn, query, deps, min = 1) {
+  const [items, setItems] = useState([]);
+  const [err, setErr] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (query.trim().length < min) { setItems([]); return undefined; }
+    const t = setTimeout(() => {
+      fn(query.trim()).then((r) => { if (live) { setItems(r); setErr(false); } }).catch(() => { if (live) setErr(true); });
+    }, 300);
+    return () => { live = false; clearTimeout(t); };
+  }, [query, ...deps]);
+  return [items, err];
+}
+
+export function AddressFinder({ c, onPick, onManual, onBack }) {
+  const [city, setCity] = useState(DNIPRO);
+  const [cityQ, setCityQ] = useState('');
+  const [editCity, setEditCity] = useState(false);
+  const [street, setStreet] = useState(null);
+  const [streetQ, setStreetQ] = useState('');
+  const [houseQ, setHouseQ] = useState('');
+  const [found, setFound] = useState(null); // { group, addr } | { none: true } | { error: true } | { loading: true }
+
+  const [cities] = useSearch((q) => searchCities(q), cityQ, [editCity], 2);
+  const [streets, streetErr] = useSearch((q) => searchStreets(city.id, q), street ? '' : streetQ, [city.id], 2);
+  const [houses, houseErr] = useSearch((q) => searchHouses(city.id, street?.id, q), street && !found ? houseQ : '', [street?.id], 1);
+
+  const pickHouse = (h) => {
+    const addr = { cityId: city.id, city: city.value, streetId: street.id, street: street.value, houseId: h.id, house: h.value };
+    setHouseQ(h.value);
+    setFound({ loading: true });
+    groupFor(addr).then((g) => setFound(g ? { group: g, addr } : { none: true })).catch(() => setFound({ error: true }));
+  };
+  const offline = streetErr || houseErr || found?.error;
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 28, gap: 14 }}>
-      <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>Знайти групу за графіком</T>
-      <T c={c} style={{ color: c.muted }}>Сайт {name} показує графік вашої адреси, але не номер групи. Відкрийте графік своєї адреси й позначте тут години без світла — ми звіримо їх із графіком усіх груп.</T>
-      <ExtLink href={url}><T c={c} style={{ color: c.accent, fontWeight: '700' }}>Відкрити графік за адресою на сайті {name} ›</T></ExtLink>
-      {dates.length > 1 ? (
-        <Segmented c={c} value={date} onChange={setDate} options={dates.slice(0, 2).map((d, i) => ({ value: d, label: i === 0 ? 'Сьогодні' : 'Завтра', sub: fmtDate(d) }))} />
-      ) : <T c={c} style={{ fontWeight: '600' }}>{fmtDate(date)}</T>}
-      <T c={c} style={{ color: c.muted, fontSize: 14 }}>Торкніться години: світла немає → немає перші 30 хв → немає другі 30 хв → світло є.</T>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-        {cur.map((st, h) => <HourCell key={h} c={c} h={h} st={st} onPress={() => tap(h)} />)}
-      </View>
+    <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 28, gap: 14 }} keyboardShouldPersistTaps="handled">
+      <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>Ваша адреса</T>
+      <T c={c} style={{ color: c.muted }}>Визначимо групу ДТЕК за адресою. Адреса лишається тільки на телефоні.</T>
 
-      {!used.length ? null : exact.length ? (
-        <Card c={c} style={{ gap: 10 }}>
-          <T c={c} style={{ fontWeight: '700', fontSize: 17 }}>{exact.length === 1 ? `Ваша група — ${exact[0].q}` : `Підходять групи: ${exact.map((r) => r.q).join(', ')}`}</T>
-          {exact.length > 1 ? (
-            <T c={c} style={{ color: c.muted }}>{used.length < dates.length ? 'У цих груп однакові години в цей день. Позначте ще графік на інший день — так ми розрізнимо групи.' : 'У цих груп однакові години в обидва дні. Перевірте пізніше, коли графіки зміняться, або оберіть одну з них — її можна змінити будь-коли.'}</T>
-          ) : null}
-          {exact.slice(0, 4).map((r) => <Btn key={r.q} c={c} label={`Моя група — ${r.q}`} onPress={() => onPick(r.q)} />)}
-        </Card>
+      {editCity ? (
+        <>
+          <Field c={c} label="Населений пункт" value={cityQ} onChange={setCityQ} placeholder="Почніть вводити назву" autoFocus />
+          <Suggest c={c} items={cities} onPick={(it) => { setCity(it); setEditCity(false); setCityQ(''); setStreet(null); setStreetQ(''); setHouseQ(''); setFound(null); }} />
+        </>
       ) : (
-        <Card c={c} style={{ gap: 10 }}>
-          <T c={c} style={{ fontWeight: '700' }}>Поки жодна група не збігається повністю</T>
-          <T c={c} style={{ color: c.muted }}>{close.length ? 'Найближчі групи. Позначте всі години без світла або перевірте, чи правильно позначено:' : 'Позначте всі години без світла. Якщо збігу так і немає — перевірте, чи на сайті відкрито той самий день: графік на сайті ДТЕК може оновитися раніше, ніж у застосунку.'}</T>
-          {close.map((r) => <Btn key={r.q} c={c} kind="secondary" label={`${r.q} — відрізняється на ${r.diff * 30} хв`} onPress={() => onPick(r.q)} />)}
-        </Card>
+        <Pressable onPress={() => setEditCity(true)} accessibilityRole="button" style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          <T c={c} style={{ fontWeight: '600' }}>{city.value}</T>
+          <T c={c} style={{ color: c.accent, fontWeight: '600' }}>Інше місто</T>
+        </Pressable>
       )}
-      <Btn c={c} kind="secondary" label="Повернутися" onPress={onBack} />
+
+      {!editCity ? (
+        <>
+          <Field c={c} label="Вулиця" value={street ? street.value : streetQ} placeholder="Наприклад, Яворницького"
+            onChange={(v) => { setStreet(null); setStreetQ(v); setHouseQ(''); setFound(null); }} />
+          {!street ? <Suggest c={c} items={streets} onPick={(it) => { setStreet(it); setHouseQ(''); setFound(null); }} /> : null}
+          {street ? (
+            <>
+              <Field c={c} label="Будинок" value={houseQ} placeholder="Номер будинку" autoFocus
+                onChange={(v) => { setHouseQ(v); setFound(null); }} />
+              {!found ? <Suggest c={c} items={houses} onPick={pickHouse} /> : null}
+            </>
+          ) : null}
+        </>
+      ) : null}
+
+      {found?.loading ? <ActivityIndicator /> : null}
+      {found?.group ? (
+        <Card c={c} style={{ gap: 10, borderColor: c.accent, borderWidth: 2 }}>
+          <T c={c} style={{ color: c.muted }}>{found.addr.street}, {found.addr.house}</T>
+          <T c={c} display style={{ fontSize: 28, lineHeight: 34 }}>Група {found.group}</T>
+          <Btn c={c} label="Зберегти" onPress={() => onPick(found.group, found.addr)} />
+        </Card>
+      ) : null}
+      {found?.none ? (
+        <Card c={c} style={{ gap: 6 }}>
+          <T c={c} style={{ fontWeight: '700' }}>Для цієї адреси групу не знайшли</T>
+          <T c={c} style={{ color: c.muted }}>Перевірте адресу на сайті ДТЕК або оберіть групу вручну.</T>
+        </Card>
+      ) : null}
+      {offline ? <T c={c} style={{ color: c.warn }}>Не вдалося зʼєднатися з довідником адрес. Перевірте інтернет і спробуйте ще раз.</T> : null}
+
+      <Btn c={c} kind="secondary" label="Я знаю номер групи" onPress={onManual} />
+      {onBack ? <Btn c={c} kind="secondary" label="Повернутися" onPress={onBack} /> : null}
     </ScrollView>
   );
 }
 
 // ---------------- Швидка зміна черги ----------------
-export function QueuePicker({ c, visible, settings, data, onPick, onClose }) {
+export function QueuePicker({ c, visible, settings, data, onPick, onClose, address = false }) {
   const [op, setOp] = useState(settings?.operator || 'cek');
   const [help, setHelp] = useState(false);
   const [finder, setFinder] = useState(false);
-  useEffect(() => { if (visible) { setOp(settings?.operator || 'cek'); setHelp(false); setFinder(false); } }, [visible]);
+  useEffect(() => { if (visible) { setOp(address ? 'dtek' : settings?.operator || 'cek'); setHelp(false); setFinder(!!address); } }, [visible]);
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Закрити" />
         <View style={{ backgroundColor: c.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '92%' }}>
           {finder ? (
-            <GroupFinder c={c} data={data} op={op} onPick={(q) => onPick(op, q)} onBack={() => setFinder(false)} />
+            <AddressFinder c={c} onPick={(q, addr) => onPick(op, q, addr)} onManual={() => setFinder(false)} onBack={() => setFinder(false)} />
           ) : help ? (
             <HelpScreen c={c} topic="queue" operator={op} onBack={() => setHelp(false)} />
           ) : (
@@ -186,11 +226,10 @@ export function QueuePicker({ c, visible, settings, data, onPick, onClose }) {
                 </View>
               ) : (
                 <>
-                  {opMode(data, op).groups ? <T c={c} style={{ color: c.muted }}>{opMode(data, op).notice || 'Оберіть свою групу ДТЕК.'}</T> : null}
+                  {opMode(data, op).groups ? <Btn c={c} label="Знайти групу за адресою" onPress={() => setFinder(true)} /> : null}
+                  {opMode(data, op).groups ? <T c={c} style={{ color: c.muted }}>Або оберіть номер групи:</T> : null}
                   <QueueGrid c={c} queues={opMode(data, op).queues} value={op === settings?.operator && !needsGroup(data, settings) ? settings?.queue : null} onChange={(q) => onPick(op, q)} />
-                  {opMode(data, op).groups
-                    ? <UnsureButton c={c} label="Знайти групу за графіком з сайту ДТЕК" onPress={() => setFinder(true)} />
-                    : <UnsureButton c={c} label={`Я не знаю свою ${opMode(data, op).acc}`} onPress={() => setHelp(true)} />}
+                  {opMode(data, op).groups ? null : <UnsureButton c={c} label={`Я не знаю свою ${opMode(data, op).acc}`} onPress={() => setHelp(true)} />}
                 </>
               )}
             </ScrollView>
@@ -232,7 +271,7 @@ function Intro({ c, onStart }) {
         ))}
       </View>
       {item('Дані з офіційних джерел', 'Графіки беремо з каналів ЦЕК і ДТЕК, редакція Dnipro media перевіряє їх.')}
-      {item('Без реєстрації', 'Не просимо імені, телефону чи адреси. Для сповіщень застосунок знає лише вашого оператора й чергу — анонімно.')}
+      {item('Без реєстрації', 'Не просимо імені чи телефону. Адресу для пошуку групи ДТЕК можна не вказувати — вона лишається на телефоні. Для сповіщень застосунок знає лише вашого оператора й чергу — анонімно.')}
       <View style={{ flex: 1 }} />
       <Btn c={c} label="Почати" onPress={onStart} />
     </ScrollView>
@@ -248,8 +287,8 @@ export function Onboarding({ c, initial, data, onDone }) {
   const individual = om.individual;
 
   if (step === -1) return <Intro c={c} onStart={() => setStep(0)} />;
-  if (help === 'finder') return <GroupFinder c={c} data={data} op={s.operator} onPick={(q) => { setS({ ...s, queue: q, dtekGroups: true }); setHelp(null); }} onBack={() => setHelp(null)} />;
-  if (help) return <HelpScreen c={c} topic={help} operator={s.operator} onBack={() => setHelp(null)} />;
+  if (help === 'finder') return <AddressFinder c={c} onPick={(q, addr) => { setS({ ...s, queue: q, addr, dtekGroups: true }); setHelp(null); setStep(2); }} onManual={() => setHelp('manual')} onBack={() => setHelp(null)} />;
+  if (help && help !== 'manual') return <HelpScreen c={c} topic={help} operator={s.operator} onBack={() => setHelp(null)} />;
 
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20, paddingBottom: 32, gap: 20, flexGrow: 1 }}>
@@ -293,9 +332,10 @@ export function Onboarding({ c, initial, data, onDone }) {
           ) : (
             <>
               <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>Ваша {om.groups ? 'група' : 'черга'}</T>
-              <T c={c} style={{ color: c.muted }}>{om.groups ? `${om.notice || 'ДТЕК закріпив кожну адресу за однією з 18 груп.'} Її можна змінити будь-коли в налаштуваннях.` : `Оберіть чергу ${OPERATORS[s.operator].short}. Її можна змінити будь-коли в налаштуваннях.`}</T>
-              <QueueGrid c={c} queues={om.queues} value={om.queues.includes(s.queue) ? s.queue : null} onChange={(q) => setS({ ...s, queue: q, dtekGroups: om.groups ? true : s.dtekGroups })} />
-              <UnsureButton c={c} label={om.groups ? 'Знайти групу за графіком з сайту ДТЕК' : `Я не знаю свою ${om.acc}`} onPress={() => setHelp(om.groups ? 'finder' : 'queue')} />
+              {om.groups && help !== 'manual' ? <Btn c={c} label="Знайти групу за адресою" onPress={() => setHelp('finder')} /> : null}
+              <T c={c} style={{ color: c.muted }}>{om.groups ? (s.addr ? `${addrLabel(s.addr)} — група ${s.queue}. Її можна змінити будь-коли в налаштуваннях.` : 'ДТЕК закріпив кожну адресу за однією з 18 груп. Знайдіть свою за адресою або оберіть номер нижче.') : `Оберіть чергу ${OPERATORS[s.operator].short}. Її можна змінити будь-коли в налаштуваннях.`}</T>
+              <QueueGrid c={c} queues={om.queues} value={om.queues.includes(s.queue) ? s.queue : null} onChange={(q) => setS({ ...s, queue: q, addr: null, dtekGroups: om.groups ? true : s.dtekGroups })} />
+              {om.groups ? null : <UnsureButton c={c} label={`Я не знаю свою ${om.acc}`} onPress={() => setHelp('queue')} />}
             </>
           )}
         </View>
@@ -484,7 +524,7 @@ export function AlertBanner({ c, alert }) {
   );
 }
 
-export function MyScreen({ c, data, settings, now, alerts = [], onChangeQueue }) {
+export function MyScreen({ c, data, settings, now, alerts = [], onChangeQueue, onFindAddress }) {
   const [which, setWhich] = useState('today');
   const op = OPERATORS[settings.operator];
   const days = data?.operators?.[settings.operator]?.days || {};
@@ -505,14 +545,12 @@ export function MyScreen({ c, data, settings, now, alerts = [], onChangeQueue })
           <T c={c} display style={{ fontSize: 24, lineHeight: 30 }}>Оберіть свою групу</T>
         </View>
         {emergency ? <StatusCard c={c} st={st} op={op.short} emergency={emergency} /> : null}
-        <Card c={c} style={{ gap: 10 }}>
+        <Card c={c} style={{ gap: 8 }}>
           <T c={c} style={{ fontWeight: '700', fontSize: 17 }}>{op.short} перейшов на 18 груп замість черг</T>
-          <T c={c} style={{ color: c.muted }}>Кожну адресу закріпили за однією з 18 груп. Стара черга більше не діє. Сайт {op.short} показує графік адреси без номера групи — натисніть «Обрати групу» → «Знайти групу за графіком», і застосунок визначить її сам.</T>
+          <T c={c} style={{ color: c.muted }}>Стара черга більше не діє. Вкажіть адресу — і застосунок сам визначить вашу групу.</T>
         </Card>
-        <ExtLink href={mode.url} style={{ backgroundColor: c.chip, borderRadius: 14, minHeight: 52, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 }}>
-          <T c={c} style={{ fontWeight: '600', textAlign: 'center' }}>Графік вашої адреси на сайті {op.short}</T>
-        </ExtLink>
-        <Btn c={c} label="Обрати групу" onPress={onChangeQueue} />
+        <Btn c={c} label="Вказати адресу" onPress={onFindAddress} />
+        <Btn c={c} kind="secondary" label="Я знаю номер групи" onPress={onChangeQueue} />
       </Screen>
     );
   }
@@ -543,6 +581,7 @@ export function MyScreen({ c, data, settings, now, alerts = [], onChangeQueue })
         <View>
           <Label c={c}>{op.long}</Label>
           <T c={c} display style={{ fontSize: 24, lineHeight: 30 }}>{mode.word} {settings.queue}</T>
+          {mode.groups && settings.addr ? <T c={c} style={{ color: c.muted, fontSize: 14 }}>{addrLabel(settings.addr)}</T> : null}
         </View>
         <T c={c} style={{ color: c.accent, fontWeight: '600' }}>Змінити</T>
       </Pressable>
@@ -693,6 +732,7 @@ export function SettingsScreen({ c, settings, data, onChange, onReset, onPreview
             <View style={{ flex: 1, minWidth: 0 }}>
               <T c={c} style={{ color: c.muted, fontSize: 14 }}>{OPERATORS[settings.operator].long}</T>
               <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>{individual ? 'Графік за адресою' : pickGroup ? 'Оберіть групу' : `${sm.word} ${settings.queue}`}</T>
+              {sm.groups && settings.addr && !pickGroup ? <T c={c} style={{ color: c.muted, fontSize: 14 }}>{addrLabel(settings.addr)}</T> : null}
             </View>
             <T c={c} style={{ color: c.accent, fontWeight: '700' }}>Змінити</T>
           </Card>
@@ -724,7 +764,7 @@ export function SettingsScreen({ c, settings, data, onChange, onReset, onPreview
         <Card c={c} style={{ gap: 10 }}>
           <T c={c}>Застосунок Dnipro media. Графіки беремо з офіційних каналів ЦЕК і ДТЕК, редакція перевіряє дані.</T>
           <T c={c} style={{ color: c.muted, fontSize: 14 }}>
-            Застосунок не просить імені, телефону чи адреси й не визначає місцезнаходження. Щоб надсилати сповіщення, він передає на сайт Dnipro media лише анонімний код сповіщень, оператора й чергу.
+            Застосунок не просить імені чи телефону й не визначає місцезнаходження. Якщо ви шукаєте групу ДТЕК за адресою, адреса йде лише до довідника адрес YASNO і зберігається тільки на телефоні. Щоб надсилати сповіщення, він передає на сайт Dnipro media лише анонімний код сповіщень, оператора й чергу.
           </T>
           <ExtLink href={SITE}>
             <T c={c} style={{ color: c.accent, fontWeight: '600' }}>dnipro.media ›</T>
