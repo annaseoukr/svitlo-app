@@ -23,7 +23,7 @@ import { addDays, fmtMin, kyivNow, toMin } from './time';
 
 // Справжні графіки — з плагіна «Застосунок «Світло»» на сайті.
 export const SITE_API = 'https://www.dnipro.media/wp-json/dmom-app/v1';
-export const API_URL = `${SITE_API}/schedule`;
+export const API_URL = `${SITE_API}/schedule?v=2` // v=2: застосунок знає 18 груп ДТЕК;
 // Тестова сторінка в чаті Claude не може звертатися до сайту, тому там — демо-дані.
 export const USE_DEMO = Platform.OS === 'web';
 const CACHE_KEY = 'svitlo.schedule.v1';

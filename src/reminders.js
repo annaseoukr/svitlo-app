@@ -145,7 +145,7 @@ export async function registerPush(settings) {
     const projectId = Constants?.expoConfig?.extra?.eas?.projectId;
     const { data: token } = await N.getExpoPushTokenAsync({ projectId });
     const payload = {
-      token, operator: settings.operator, queue: settings.queue,
+      token, operator: settings.operator, queue: settings.queue, groups: 1, // groups: застосунок знає 18 груп ДТЕК (з 29.11.2026)
       changes: settings.notifyChanges ? 1 : 0, emergency: settings.notifyEmergency ? 1 : 0, platform: Platform.OS,
     };
     const last = await load(PUSH_KEY);
