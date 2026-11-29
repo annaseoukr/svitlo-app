@@ -76,6 +76,46 @@ export function norm(list) {
     .sort((a, b) => a.s - b.s);
 }
 
+// ---------- Пошук групи ДТЕК за таблицею з сайту ДТЕК ----------
+// Сайт ДТЕК показує для адреси погодинну таблицю, але не номер групи. Людина переносить таблицю в застосунок,
+// а ми звіряємо її з чинним графіком усіх груп (той самий графік, що бачать усі користувачі застосунку).
+// Стан години: 0 — світло є, 1 — світла немає, 2 — немає перші 30 хв, 3 — немає другі 30 хв.
+export function hoursToSlots(hours) {
+  const slots = new Array(48).fill(0);
+  hours.forEach((st, h) => {
+    if (st === 1 || st === 2) slots[h * 2] = 1;
+    if (st === 1 || st === 3) slots[h * 2 + 1] = 1;
+  });
+  return slots;
+}
+
+export function queueSlots(list) {
+  const slots = new Array(48).fill(0);
+  norm(list).forEach((iv) => {
+    for (let k = 0; k < 48; k++) if (iv.s < k * 30 + 30 && iv.e > k * 30) slots[k] = 1;
+  });
+  return slots;
+}
+
+// marks: { 'YYYY-MM-DD': [24 стани] } — лише дні, які людина заповнила.
+// Повертає групи за кількістю розбіжностей (у пів-годинах), найкращі — першими.
+export function findGroups(data, op, marks) {
+  const days = data?.operators?.[op]?.days || {};
+  const list = opMode(data, op).queues;
+  const dates = Object.keys(marks).filter((d) => days[d] && days[d].status !== 'cancelled' && marks[d].some((x) => x));
+  if (!dates.length) return { dates, results: [] };
+  const results = list.map((q) => {
+    let diff = 0;
+    dates.forEach((d) => {
+      const a = hoursToSlots(marks[d]);
+      const b = queueSlots(days[d].queues?.[q]);
+      for (let k = 0; k < 48; k++) if (a[k] !== b[k]) diff++;
+    });
+    return { q, diff };
+  }).sort((x, y) => x.diff - y.diff || list.indexOf(x.q) - list.indexOf(y.q));
+  return { dates, results };
+}
+
 export function statusNow(today, tomorrow, queue, nowMin) {
   if (!today) return { kind: 'nodata' };
   if (today.status === 'cancelled') return { kind: 'cancelled' };
@@ -147,7 +187,7 @@ export function demoData() {
       } },
       // ДТЕК з 29.11.2026 — 18 груп, як на сайті
       dtek: { queue_list: GROUPS18, check_url: CHECK_URLS.dtek,
-        notice: 'ДТЕК закріпив кожну адресу за однією з 18 груп. Дізнайтеся свою групу за адресою на сайті ДТЕК.',
+        notice: 'ДТЕК закріпив кожну адресу за однією з 18 груп. Сайт ДТЕК показує графік адреси без номера групи — застосунок визначить групу за цим графіком.',
         days: {
         [today]: day('dtek', 0, `${yesterday}T22:10:00+02:00`, OPERATORS.dtek.source),
         ...(tomorrowPublished ? { [tomorrow]: day('dtek', 1, `${today}T20:40:00+02:00`, OPERATORS.dtek.source) } : {}),

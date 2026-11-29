@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, View } from 'react-native';
 import { BrandCross, Btn, Card, ExtLink, Label, Legend, QueueGrid, Segmented, Strip, T, ToggleRow } from './components';
-import { CHECK_URLS, OPERATORS, QUEUES, SITE, SITE_NEWS, loadNews, needsGroup, norm, opMode, statusNow } from './data';
+import { CHECK_URLS, OPERATORS, QUEUES, SITE, SITE_NEWS, findGroups, loadNews, needsGroup, norm, opMode, statusNow } from './data';
 import { notificationsAvailable, openNotificationSettings } from './reminders';
 import { addDays, fmtDate, fmtDuration, fmtUpdated, weekday } from './time';
 
@@ -78,17 +78,97 @@ export function HelpScreen({ c, topic, operator = 'cek', onBack }) {
   );
 }
 
+// ---------------- Знайти групу ДТЕК за таблицею з сайту ДТЕК ----------------
+const HOUR_STATES = [
+  { label: 'Світло є' }, { label: 'Світла немає' }, { label: 'Немає перші 30 хв' }, { label: 'Немає другі 30 хв' },
+];
+function HourCell({ c, h, st, onPress }) {
+  const off = c.ink, on = c.surface;
+  const top = st === 1 || st === 2 ? off : on;
+  const bottom = st === 1 || st === 3 ? off : on;
+  const pad = (n) => String(n).padStart(2, '0');
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${pad(h)}–${pad(h + 1)}: ${HOUR_STATES[st].label}`}
+      style={{ width: '23%', flexGrow: 1, minHeight: 54, borderRadius: 10, borderWidth: 1, borderColor: c.line, overflow: 'hidden' }}>
+      <View style={{ flex: 1, backgroundColor: top }} />
+      <View style={{ flex: 1, backgroundColor: bottom }} />
+      <View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, alignItems: 'center', justifyContent: 'center' }}>
+        <T c={c} style={{ fontWeight: '700', fontSize: 15, color: st === 1 ? c.bg : c.ink, backgroundColor: st === 2 || st === 3 ? c.surface : 'transparent', paddingHorizontal: 4, borderRadius: 4, fontVariant: ['tabular-nums'] }}>{pad(h)}–{pad(h + 1)}</T>
+      </View>
+    </Pressable>
+  );
+}
+
+export function GroupFinder({ c, data, op = 'dtek', onPick, onBack }) {
+  const days = data?.operators?.[op]?.days || {};
+  const dates = Object.keys(days).filter((d) => days[d]?.status !== 'cancelled').sort();
+  const [date, setDate] = useState(dates[0] || null);
+  const [marks, setMarks] = useState({});
+  const url = opMode(data, op).url;
+  const name = OPERATORS[op].short;
+
+  if (!dates.length) {
+    return (
+      <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
+        <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>Знайти групу за графіком</T>
+        <T c={c} style={{ color: c.muted }}>Графік груп {name} на сьогодні й завтра ще не опублікували. Спробуйте пізніше.</T>
+        <Btn c={c} kind="secondary" label="Повернутися" onPress={onBack} />
+      </ScrollView>
+    );
+  }
+  const cur = marks[date] || new Array(24).fill(0);
+  const tap = (h) => { const n = [...cur]; n[h] = (n[h] + 1) % 4; setMarks({ ...marks, [date]: n }); };
+  const { dates: used, results } = findGroups(data, op, marks);
+  const exact = results.filter((r) => r.diff === 0);
+  const close = exact.length ? [] : results.filter((r) => r.diff <= 2).slice(0, 3);
+
+  return (
+    <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 28, gap: 14 }}>
+      <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>Знайти групу за графіком</T>
+      <T c={c} style={{ color: c.muted }}>Сайт {name} показує графік вашої адреси, але не номер групи. Відкрийте графік своєї адреси й позначте тут години без світла — ми звіримо їх із графіком усіх груп.</T>
+      <ExtLink href={url}><T c={c} style={{ color: c.accent, fontWeight: '700' }}>Відкрити графік за адресою на сайті {name} ›</T></ExtLink>
+      {dates.length > 1 ? (
+        <Segmented c={c} value={date} onChange={setDate} options={dates.slice(0, 2).map((d, i) => ({ value: d, label: i === 0 ? 'Сьогодні' : 'Завтра', sub: fmtDate(d) }))} />
+      ) : <T c={c} style={{ fontWeight: '600' }}>{fmtDate(date)}</T>}
+      <T c={c} style={{ color: c.muted, fontSize: 14 }}>Торкніться години: світла немає → немає перші 30 хв → немає другі 30 хв → світло є.</T>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {cur.map((st, h) => <HourCell key={h} c={c} h={h} st={st} onPress={() => tap(h)} />)}
+      </View>
+
+      {!used.length ? null : exact.length ? (
+        <Card c={c} style={{ gap: 10 }}>
+          <T c={c} style={{ fontWeight: '700', fontSize: 17 }}>{exact.length === 1 ? `Ваша група — ${exact[0].q}` : `Підходять групи: ${exact.map((r) => r.q).join(', ')}`}</T>
+          {exact.length > 1 ? (
+            <T c={c} style={{ color: c.muted }}>{used.length < dates.length ? 'У цих груп однакові години в цей день. Позначте ще графік на інший день — так ми розрізнимо групи.' : 'У цих груп однакові години в обидва дні. Перевірте пізніше, коли графіки зміняться, або оберіть одну з них — її можна змінити будь-коли.'}</T>
+          ) : null}
+          {exact.slice(0, 4).map((r) => <Btn key={r.q} c={c} label={`Моя група — ${r.q}`} onPress={() => onPick(r.q)} />)}
+        </Card>
+      ) : (
+        <Card c={c} style={{ gap: 10 }}>
+          <T c={c} style={{ fontWeight: '700' }}>Поки жодна група не збігається повністю</T>
+          <T c={c} style={{ color: c.muted }}>{close.length ? 'Найближчі групи. Позначте всі години без світла або перевірте, чи правильно позначено:' : 'Позначте всі години без світла. Якщо збігу так і немає — перевірте, чи на сайті відкрито той самий день: графік на сайті ДТЕК може оновитися раніше, ніж у застосунку.'}</T>
+          {close.map((r) => <Btn key={r.q} c={c} kind="secondary" label={`${r.q} — відрізняється на ${r.diff * 30} хв`} onPress={() => onPick(r.q)} />)}
+        </Card>
+      )}
+      <Btn c={c} kind="secondary" label="Повернутися" onPress={onBack} />
+    </ScrollView>
+  );
+}
+
 // ---------------- Швидка зміна черги ----------------
 export function QueuePicker({ c, visible, settings, data, onPick, onClose }) {
   const [op, setOp] = useState(settings?.operator || 'cek');
   const [help, setHelp] = useState(false);
-  useEffect(() => { if (visible) { setOp(settings?.operator || 'cek'); setHelp(false); } }, [visible]);
+  const [finder, setFinder] = useState(false);
+  useEffect(() => { if (visible) { setOp(settings?.operator || 'cek'); setHelp(false); setFinder(false); } }, [visible]);
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Закрити" />
         <View style={{ backgroundColor: c.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '92%' }}>
-          {help ? (
+          {finder ? (
+            <GroupFinder c={c} data={data} op={op} onPick={(q) => onPick(op, q)} onBack={() => setFinder(false)} />
+          ) : help ? (
             <HelpScreen c={c} topic="queue" operator={op} onBack={() => setHelp(false)} />
           ) : (
             <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 28, gap: 14 }}>
@@ -108,7 +188,9 @@ export function QueuePicker({ c, visible, settings, data, onPick, onClose }) {
                 <>
                   {opMode(data, op).groups ? <T c={c} style={{ color: c.muted }}>{opMode(data, op).notice || 'Оберіть свою групу ДТЕК.'}</T> : null}
                   <QueueGrid c={c} queues={opMode(data, op).queues} value={op === settings?.operator && !needsGroup(data, settings) ? settings?.queue : null} onChange={(q) => onPick(op, q)} />
-                  <UnsureButton c={c} label={`Я не знаю свою ${opMode(data, op).acc}`} onPress={() => setHelp(true)} />
+                  {opMode(data, op).groups
+                    ? <UnsureButton c={c} label="Знайти групу за графіком з сайту ДТЕК" onPress={() => setFinder(true)} />
+                    : <UnsureButton c={c} label={`Я не знаю свою ${opMode(data, op).acc}`} onPress={() => setHelp(true)} />}
                 </>
               )}
             </ScrollView>
@@ -159,13 +241,14 @@ function Intro({ c, onStart }) {
 
 export function Onboarding({ c, initial, data, onDone }) {
   const [step, setStep] = useState(-1); // -1 — вступ
-  const [help, setHelp] = useState(null); // 'operator' | 'queue'
+  const [help, setHelp] = useState(null); // 'operator' | 'queue' | 'finder'
   const [s, setS] = useState(initial);
   const total = 3;
   const om = opMode(data, s.operator);
   const individual = om.individual;
 
   if (step === -1) return <Intro c={c} onStart={() => setStep(0)} />;
+  if (help === 'finder') return <GroupFinder c={c} data={data} op={s.operator} onPick={(q) => { setS({ ...s, queue: q, dtekGroups: true }); setHelp(null); }} onBack={() => setHelp(null)} />;
   if (help) return <HelpScreen c={c} topic={help} operator={s.operator} onBack={() => setHelp(null)} />;
 
   return (
@@ -212,7 +295,7 @@ export function Onboarding({ c, initial, data, onDone }) {
               <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>Ваша {om.groups ? 'група' : 'черга'}</T>
               <T c={c} style={{ color: c.muted }}>{om.groups ? `${om.notice || 'ДТЕК закріпив кожну адресу за однією з 18 груп.'} Її можна змінити будь-коли в налаштуваннях.` : `Оберіть чергу ${OPERATORS[s.operator].short}. Її можна змінити будь-коли в налаштуваннях.`}</T>
               <QueueGrid c={c} queues={om.queues} value={om.queues.includes(s.queue) ? s.queue : null} onChange={(q) => setS({ ...s, queue: q, dtekGroups: om.groups ? true : s.dtekGroups })} />
-              <UnsureButton c={c} label={`Я не знаю свою ${om.acc}`} onPress={() => setHelp('queue')} />
+              <UnsureButton c={c} label={om.groups ? 'Знайти групу за графіком з сайту ДТЕК' : `Я не знаю свою ${om.acc}`} onPress={() => setHelp(om.groups ? 'finder' : 'queue')} />
             </>
           )}
         </View>
@@ -424,10 +507,10 @@ export function MyScreen({ c, data, settings, now, alerts = [], onChangeQueue })
         {emergency ? <StatusCard c={c} st={st} op={op.short} emergency={emergency} /> : null}
         <Card c={c} style={{ gap: 10 }}>
           <T c={c} style={{ fontWeight: '700', fontSize: 17 }}>{op.short} перейшов на 18 груп замість черг</T>
-          <T c={c} style={{ color: c.muted }}>{mode.notice || 'Кожну адресу закріпили за однією з 18 груп.'} Стара черга більше не діє, тому графік покажемо, щойно оберете нову групу.</T>
+          <T c={c} style={{ color: c.muted }}>Кожну адресу закріпили за однією з 18 груп. Стара черга більше не діє. Сайт {op.short} показує графік адреси без номера групи — натисніть «Обрати групу» → «Знайти групу за графіком», і застосунок визначить її сам.</T>
         </Card>
         <ExtLink href={mode.url} style={{ backgroundColor: c.chip, borderRadius: 14, minHeight: 52, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 }}>
-          <T c={c} style={{ fontWeight: '600', textAlign: 'center' }}>Дізнатися групу на сайті {op.short}</T>
+          <T c={c} style={{ fontWeight: '600', textAlign: 'center' }}>Графік вашої адреси на сайті {op.short}</T>
         </ExtLink>
         <Btn c={c} label="Обрати групу" onPress={onChangeQueue} />
       </Screen>
