@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Image, Keyboard, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { DNIPRO, addrLabel, groupFor, searchCities, searchHouses, searchStreets } from './address';
 import { BrandCross, Btn, Card, ExtLink, Label, Legend, QueueGrid, Segmented, Strip, T, ToggleRow } from './components';
 import { CHECK_URLS, OPERATORS, QUEUES, SITE, SITE_NEWS, loadNews, needsGroup, norm, opMode, statusNow } from './data';
@@ -80,11 +80,11 @@ export function HelpScreen({ c, topic, operator = 'cek', onBack }) {
 }
 
 // ---------------- Група ДТЕК за адресою ----------------
-function Field({ c, label, value, onChange, placeholder, autoFocus }) {
+function Field({ c, label, value, onChange, placeholder, autoFocus, onFocus }) {
   return (
     <View style={{ gap: 6 }}>
       <T c={c} style={{ fontWeight: '600' }}>{label}</T>
-      <TextInput value={value} onChangeText={onChange} placeholder={placeholder} autoFocus={autoFocus} autoCorrect={false}
+      <TextInput value={value} onChangeText={onChange} placeholder={placeholder} autoFocus={autoFocus} autoCorrect={false} onFocus={onFocus}
         placeholderTextColor={c.muted}
         style={{ minHeight: 52, borderRadius: 14, borderWidth: 1, borderColor: c.line, backgroundColor: c.surface, color: c.ink, paddingHorizontal: 14, fontSize: 17 }} />
     </View>
@@ -120,7 +120,21 @@ function useSearch(fn, query, deps, min = 1) {
   return [items, err];
 }
 
+// Висота клавіатури: щоб поле вводу й підказки можна було прокрутити над нею
+function useKeyboardHeight() {
+  const [h, setH] = useState(0);
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', (e) => setH(e?.endCoordinates?.height || 0));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setH(0));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+  return h;
+}
+
 export function AddressFinder({ c, onPick, onManual, onBack }) {
+  const kb = useKeyboardHeight();
+  const scroll = useRef(null);
+  const toTop = () => setTimeout(() => scroll.current?.scrollTo({ y: 0, animated: true }), 50);
   const [city, setCity] = useState(DNIPRO);
   const [cityQ, setCityQ] = useState('');
   const [editCity, setEditCity] = useState(false);
@@ -142,9 +156,9 @@ export function AddressFinder({ c, onPick, onManual, onBack }) {
   const offline = streetErr || houseErr || found?.error;
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 28, gap: 14 }} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={scroll} style={{ flex: 1 }} contentContainerStyle={{ padding: 20, paddingBottom: 28 + kb, gap: 14 }} keyboardShouldPersistTaps="handled">
       <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>Ваша адреса</T>
-      <T c={c} style={{ color: c.muted }}>Визначимо групу ДТЕК за адресою. Адреса лишається тільки на телефоні.</T>
+      {kb ? null : <T c={c} style={{ color: c.muted }}>Визначимо групу ДТЕК за адресою. Адреса лишається тільки на телефоні.</T>}
 
       {editCity ? (
         <>
@@ -160,7 +174,7 @@ export function AddressFinder({ c, onPick, onManual, onBack }) {
 
       {!editCity ? (
         <>
-          <Field c={c} label="Вулиця" value={street ? street.value : streetQ} placeholder="Наприклад, Яворницького"
+          <Field c={c} label="Вулиця" value={street ? street.value : streetQ} placeholder="Наприклад, Яворницького" onFocus={toTop}
             onChange={(v) => { setStreet(null); setStreetQ(v); setHouseQ(''); setFound(null); }} />
           {!street ? <Suggest c={c} items={streets} onPick={(it) => { setStreet(it); setHouseQ(''); setFound(null); }} /> : null}
           {street ? (
@@ -205,7 +219,7 @@ export function QueuePicker({ c, visible, settings, data, onPick, onClose, addre
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Закрити" />
-        <View style={{ backgroundColor: c.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '92%' }}>
+        <View style={[{ backgroundColor: c.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24 }, finder ? { height: '94%' } : { maxHeight: '92%' }]}>
           {finder ? (
             <AddressFinder c={c} onPick={(q, addr) => onPick(op, q, addr)} onManual={() => setFinder(false)} onBack={() => setFinder(false)} />
           ) : help ? (
