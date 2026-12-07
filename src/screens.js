@@ -768,7 +768,7 @@ export function SettingsScreen({ c, settings, data, onChange, onReset, onPreview
         <T c={c} style={{ color: c.muted, fontSize: 14, lineHeight: 19 }}>
           Сповіщення приходять зі звуком і вібрацією. Гучність регулюють кнопки гучності телефона.
         </T>
-        {notificationsAvailable && Platform.OS === 'android' ? (
+        {notificationsAvailable && Platform.OS !== 'web' ? (
           <Btn c={c} kind="secondary" label="Налаштування сповіщень телефона" onPress={openNotificationSettings} />
         ) : null}
       </View>
