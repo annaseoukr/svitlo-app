@@ -6,7 +6,7 @@ import { BrandCross, T } from './src/components';
 import { OPERATORS, loadSchedule, norm, needsGroup, opMode } from './src/data';
 import { groupFor } from './src/address';
 import { fetchMetroDirect } from './src/metro';
-import { AllScreen, MyScreen, NewsScreen, Onboarding, QueuePicker, SettingsScreen } from './src/screens';
+import { AllScreen, MyScreen, NewsScreen, Onboarding, QueuePicker, SettingsScreen, TransportPicker } from './src/screens';
 import { registerBackground } from './src/background';
 import { applyUpdateIfAny } from './src/updates';
 import { notificationsAvailable, notifyEmergency, registerPush, scheduleReminders, sendTest } from './src/reminders';
@@ -14,7 +14,7 @@ import { load, remove, save } from './src/storage';
 import { useColors } from './src/theme';
 import { addDays, fmtDate, kyivNow } from './src/time';
 
-const DEFAULTS = { operator: 'cek', queue: '1.1', notifyChanges: true, notifyEmergency: true, notifyMetro: true, remind: 15, remindOn: 0, onboarded: false };
+const DEFAULTS = { operator: 'cek', queue: '1.1', notifyChanges: true, notifyEmergency: true, transport: { metro: true, tram: [], trol: [] }, remind: 15, remindOn: 0, onboarded: false };
 const KEY = 'svitlo.settings.v1';
 
 const TABS = [
@@ -63,6 +63,7 @@ function Main() {
   const [data, setData] = useState(null);
   const [tab, setTab] = useState('my');
   const [toast, setToast] = useState(null);
+  const [transportOpen, setTransportOpen] = useState(false);
   // Метро: із сайту Dnipro media (плагін стежить за metro.dp.ua), а якщо там поля ще немає — читаємо плашку самі.
   const [metroDirect, setMetroDirect] = useState(null);
   const metro = data?.transport?.metro || metroDirect;
@@ -182,11 +183,11 @@ function Main() {
         </View>
 
         <View style={{ flex: 1 }}>
-          {tab === 'my' ? <MyScreen c={c} data={data} settings={settings} now={now} alerts={alerts} metro={metro} onChangeQueue={() => setPicker(true)} onFindAddress={() => setPicker('address')} /> : null}
+          {tab === 'my' ? <MyScreen c={c} data={data} settings={settings} now={now} alerts={alerts} metro={metro} onPickTransport={() => setTransportOpen(true)} onDismissHint={() => update({ ...settings, transportHint: false })} onChangeQueue={() => setPicker(true)} onFindAddress={() => setPicker('address')} /> : null}
           {tab === 'all' ? <AllScreen c={c} data={data} settings={settings} now={now} /> : null}
           {tab === 'news' ? <NewsScreen c={c} /> : null}
           {tab === 'settings' ? (
-            <SettingsScreen c={c} settings={settings} data={data} onChange={update} onPreview={preview} onChangeQueue={() => setPicker(true)}
+            <SettingsScreen c={c} settings={settings} data={data} onChange={update} onPreview={preview} onChangeQueue={() => setPicker(true)} onPickTransport={() => setTransportOpen(true)}
               onReset={() => { remove(KEY); setSettings({ ...DEFAULTS }); setTab('my'); }} />
           ) : null}
         </View>
@@ -204,6 +205,8 @@ function Main() {
           })}
         </View>
       </View>
+      <TransportPicker c={c} visible={transportOpen} settings={settings} data={data} onClose={() => setTransportOpen(false)}
+        onSave={(p) => { update({ ...settings, transport: p, notifyMetro: undefined }); setTransportOpen(false); }} />
       <QueuePicker c={c} visible={!!picker} address={picker === 'address'} settings={settings} data={data} onPick={pick} onClose={() => setPicker(false)} />
       <Toast c={c} toast={toast} onHide={() => setToast(null)} />
       <StatusBar style="auto" />

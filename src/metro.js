@@ -59,3 +59,70 @@ export async function fetchMetroDirect() {
     clearTimeout(t);
   }
 }
+
+// ---------- Трамваї й тролейбуси ----------
+// Джерело — Telegram-канал «Транспорт Дніпра» (@DepTrDMR) департаменту транспорту міськради.
+// Плагін на сайті розбирає дописи й віддає transport.updates:
+//   [{ id, kind: 'stopped'|'changed'|'resumed', all: bool, tram: ['12'], trol: ['А','2'], text, at, url }]
+// Номери маршрутів — із сайту (transport.routes), а якщо їх немає — типовий перелік нижче.
+export const DEFAULT_ROUTES = {
+  tram: ['1', '3', '5', '6', '9', '11', '12', '14', '15', '16', '17', '18', '19'],
+  trol: ['1', '2', '3', '4', '5', '6', '7', '9', '11', '12', '14', '15', '16', '17', '19', '20', '21', 'А', 'Б'],
+};
+export const DEPTR_URL = 'https://t.me/DepTrDMR';
+
+export function routeLists(data) {
+  const r = data?.transport?.routes || {};
+  return { tram: r.tram?.length ? r.tram : DEFAULT_ROUTES.tram, trol: r.trol?.length ? r.trol : DEFAULT_ROUTES.trol };
+}
+
+// Що людина відстежує. Старе налаштування notifyMetro теж враховуємо.
+export function transportPrefs(s) {
+  const t = s?.transport || {};
+  return {
+    metro: t.metro ?? (s?.notifyMetro !== false),
+    tram: Array.isArray(t.tram) ? t.tram : [],
+    trol: Array.isArray(t.trol) ? t.trol : [],
+  };
+}
+
+export const hasRoutes = (p) => p.tram.length + p.trol.length > 0;
+
+export function prefsSummary(p) {
+  const parts = [];
+  if (p.metro) parts.push('метро');
+  if (p.tram.length) parts.push(`трамва${p.tram.length > 1 ? 'ї' : 'й'} ${p.tram.join(', ')}`);
+  if (p.trol.length) parts.push(`тролейбус${p.trol.length > 1 ? 'и' : ''} ${p.trol.join(', ')}`);
+  const s = parts.join(' · ');
+  return s ? s[0].toUpperCase() + s.slice(1) : 'Нічого не обрано';
+}
+
+// Для реєстрації сповіщень: «t:12,r:А» (t — трамвай, r — тролейбус).
+export const routesKey = (p) => [...p.tram.map((x) => `t:${x}`), ...p.trol.map((x) => `r:${x}`)].join(',');
+
+const touches = (u, p) => u.all ? hasRoutes(p) : (u.tram || []).some((x) => p.tram.includes(String(x))) || (u.trol || []).some((x) => p.trol.includes(String(x)));
+
+// Повідомлення, які стосуються людини: свіжі, і не перекриті пізнішим «відновлено».
+export function relevantUpdates(updates, p, nowMs = Date.now()) {
+  const list = (updates || []).filter((u) => u && touches(u, p) && nowMs - Date.parse(u.at) < 12 * 3600000)
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const out = [], seenResumed = [];
+  const covers = (x, u) => x.all || ((u.tram || []).every((r) => (x.tram || []).includes(r)) && (u.trol || []).every((r) => (x.trol || []).includes(r)));
+  for (const u of list) {
+    if (u.kind !== 'resumed' && seenResumed.some((x) => covers(x, u))) continue;   // пізніше відновили
+    if (u.kind === 'resumed') { seenResumed.push(u); if (nowMs - Date.parse(u.at) > 2 * 3600000) continue; }
+    out.push(u);
+  }
+  return out.slice(0, 3);
+}
+
+// Підпис маршрутів у картці — лише ті, що обрала людина (або «усі»).
+export function routesLabel(u, p) {
+  if (u.all) return 'Усі трамваї й тролейбуси';
+  const tr = (u.tram || []).filter((x) => p.tram.includes(String(x)));
+  const tb = (u.trol || []).filter((x) => p.trol.includes(String(x)));
+  const parts = [];
+  if (tr.length) parts.push(`Трамва${tr.length > 1 ? 'ї' : 'й'} ${tr.join(', ')}`);
+  if (tb.length) parts.push(`${parts.length ? 'тролейбус' : 'Тролейбус'}${tb.length > 1 ? 'и' : ''} ${tb.join(', ')}`);
+  return parts.join(', ');
+}

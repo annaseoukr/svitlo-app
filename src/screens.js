@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Keyboard, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { DNIPRO, addrLabel, groupFor, searchCities, searchHouses, searchStreets } from './address';
+import { DEPTR_URL, hasRoutes, prefsSummary, relevantUpdates, routeLists, routesLabel, transportPrefs } from './metro';
 import { BrandCross, Btn, Card, ExtLink, Label, Legend, QueueGrid, Segmented, Strip, T, ToggleRow } from './components';
 import { CHECK_URLS, OPERATORS, QUEUES, SITE, SITE_NEWS, loadNews, needsGroup, norm, opMode, statusNow } from './data';
 import { notificationsAvailable, openNotificationSettings } from './reminders';
@@ -362,7 +363,7 @@ export function Onboarding({ c, initial, data, onDone }) {
           <Card c={c} style={{ paddingVertical: 6 }}>
             <ToggleRow c={c} label="Новий графік і зміни" hint="Щойно оператор опублікує або змінить графік" value={s.notifyChanges} onChange={(v) => setS({ ...s, notifyChanges: v })} />
             <ToggleRow c={c} label="Екстрені відключення" hint="Коли графіки перестають діяти" value={s.notifyEmergency} onChange={(v) => setS({ ...s, notifyEmergency: v })} />
-            <ToggleRow c={c} label="Метро" hint="Зупинка, відновлення, графік вихідного дня" value={s.notifyMetro !== false} onChange={(v) => setS({ ...s, notifyMetro: v })} />
+            <ToggleRow c={c} label="Метро" hint="Зупинка, відновлення, графік вихідного дня" value={transportPrefs(s).metro} onChange={(v) => setS({ ...s, transport: { ...transportPrefs(s), metro: v } })} />
           </Card>
           <T c={c} style={{ fontWeight: '600' }}>Нагадувати перед відключенням</T>
           <Segmented c={c} options={REMIND_OPTIONS} value={s.remind} onChange={(v) => setS({ ...s, remind: v })} />
@@ -554,6 +555,103 @@ export function MetroCard({ c, metro, now }) {
   );
 }
 
+// ---------------- Трамваї й тролейбуси ----------------
+function TransportCard({ c, u, prefs, now }) {
+  const v = u.kind === 'stopped'
+    ? { bg: c.warnSoft, border: c.warn, ink: c.ink, badgeBg: c.warn, badgeInk: '#FFFFFF', title: u.all ? 'Електротранспорт не курсує' : 'Не курсують' }
+    : u.kind === 'resumed'
+      ? { bg: c.on, border: c.on, ink: '#000000', badgeBg: '#000000', badgeInk: c.on, title: 'Рух відновлено' }
+      : { bg: c.yellow, border: c.yellow, ink: '#000000', badgeBg: '#000000', badgeInk: c.yellow, title: 'Зміни в русі' };
+  const badge = u.all ? 'Е' : (u.tram || []).some((x) => prefs.tram.includes(String(x))) ? 'Т' : 'Тб';
+  const at = u.at ? (u.at.slice(0, 10) === now?.date ? u.at.slice(11, 16) : `${fmtDate(u.at.slice(0, 10))}, ${u.at.slice(11, 16)}`) : '';
+  return (
+    <ExtLink href={u.url || DEPTR_URL} accessibilityLabel={`${v.title}. ${routesLabel(u, prefs)}. ${u.text || ''}`}>
+      <View style={{ backgroundColor: v.bg, borderColor: v.border, borderWidth: 1, borderRadius: 18, paddingVertical: 12, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: v.badgeBg, alignItems: 'center', justifyContent: 'center' }}>
+          <T c={c} style={{ color: v.badgeInk, fontWeight: '900', fontSize: badge.length > 1 ? 14 : 18 }}>{badge}</T>
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T c={c} style={{ color: v.ink, fontWeight: '800', fontSize: 16 }}>{v.title}{at ? <T c={c} style={{ color: v.ink, opacity: 0.6, fontWeight: '500', fontSize: 14 }}>{`  ${at}`}</T> : null}</T>
+          <T c={c} style={{ color: v.ink, fontWeight: '600', fontSize: 14 }}>{routesLabel(u, prefs)}</T>
+          {u.text ? <T c={c} numberOfLines={2} style={{ color: v.ink, opacity: 0.75, fontSize: 14 }}>{u.text}</T> : null}
+        </View>
+        <T c={c} style={{ color: v.ink, fontSize: 22, opacity: 0.6 }}>›</T>
+      </View>
+    </ExtLink>
+  );
+}
+
+export function TransportBlock({ c, data, settings, now, onPickTransport, onDismissHint }) {
+  const prefs = transportPrefs(settings);
+  const list = relevantUpdates(data?.transport?.updates, prefs);
+  if (!hasRoutes(prefs)) {
+    if (settings.transportHint === false || !onPickTransport) return null;
+    return (
+      <Card c={c} style={{ gap: 10 }}>
+        <T c={c} style={{ fontWeight: '700', fontSize: 16 }}>Їздите трамваєм чи тролейбусом?</T>
+        <T c={c} style={{ color: c.muted }}>Оберіть свої маршрути — повідомимо, коли їх зупинять, змінять схему руху або відновлять.</T>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}><Btn c={c} label="Обрати маршрути" onPress={onPickTransport} /></View>
+          <View style={{ flex: 1 }}><Btn c={c} kind="secondary" label="Не зараз" onPress={onDismissHint} /></View>
+        </View>
+      </Card>
+    );
+  }
+  return list.map((u) => <TransportCard key={u.id} c={c} u={u} prefs={prefs} now={now} />);
+}
+
+function RouteChips({ c, all, value, onChange, label }) {
+  const allOn = value.length === all.length;
+  const toggle = (r) => onChange(value.includes(r) ? value.filter((x) => x !== r) : [...value, r].sort((a, b) => all.indexOf(a) - all.indexOf(b)));
+  const chip = (key, text, on, onPress, a11y) => (
+    <Pressable key={key} onPress={onPress} accessibilityRole="checkbox" accessibilityState={{ checked: on }} accessibilityLabel={a11y}
+      style={{ minWidth: 52, minHeight: 48, paddingHorizontal: 12, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? c.accent : c.surface, borderWidth: 1, borderColor: on ? c.accent : c.line }}>
+      <T c={c} display style={{ fontSize: 18, color: on ? c.accentInk : c.ink }}>{text}</T>
+    </Pressable>
+  );
+  return (
+    <View style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <T c={c} style={{ fontWeight: '700', fontSize: 17 }}>{label}</T>
+        <Pressable onPress={() => onChange(allOn ? [] : [...all])} accessibilityRole="button" hitSlop={10}>
+          <T c={c} style={{ color: c.accent, fontWeight: '600' }}>{allOn ? 'Зняти всі' : 'Обрати всі'}</T>
+        </Pressable>
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {all.map((r) => chip(r, r, value.includes(r), () => toggle(r), `${label}: маршрут ${r}`))}
+      </View>
+    </View>
+  );
+}
+
+export function TransportPicker({ c, visible, settings, data, onSave, onClose }) {
+  const lists = routeLists(data);
+  const [p, setP] = useState(transportPrefs(settings));
+  useEffect(() => { if (visible) setP(transportPrefs(settings)); }, [visible]);
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>
+        <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Закрити" />
+        <View style={{ backgroundColor: c.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '92%' }}>
+          <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 28, gap: 18 }}>
+            <View style={{ gap: 6 }}>
+              <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>Мій транспорт</T>
+              <T c={c} style={{ color: c.muted }}>Повідомимо, коли обраний транспорт зупинять, змінять схему руху або відновлять.</T>
+            </View>
+            <Card c={c} style={{ paddingVertical: 4 }}>
+              <ToggleRow c={c} label="Метро" hint="Зупинка, відновлення, графік вихідного дня" value={p.metro} onChange={(v) => setP({ ...p, metro: v })} />
+            </Card>
+            <RouteChips c={c} label="Трамваї" all={lists.tram} value={p.tram} onChange={(v) => setP({ ...p, tram: v })} />
+            <RouteChips c={c} label="Тролейбуси" all={lists.trol} value={p.trol} onChange={(v) => setP({ ...p, trol: v })} />
+            <T c={c} style={{ color: c.muted, fontSize: 14 }}>Метро — з сайту metro.dp.ua. Трамваї й тролейбуси — з офіційного каналу департаменту транспорту міськради «Транспорт Дніпра».</T>
+            <Btn c={c} label="Зберегти" onPress={() => onSave(p)} />
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 export function AlertBanner({ c, alert }) {
   if (!alert) return null;
   return (
@@ -574,7 +672,7 @@ export function AlertBanner({ c, alert }) {
   );
 }
 
-export function MyScreen({ c, data, settings, now, alerts = [], metro = null, onChangeQueue, onFindAddress }) {
+export function MyScreen({ c, data, settings, now, alerts = [], metro = null, onChangeQueue, onFindAddress, onPickTransport, onDismissHint }) {
   const [which, setWhich] = useState('today');
   const op = OPERATORS[settings.operator];
   const days = data?.operators?.[settings.operator]?.days || {};
@@ -590,7 +688,8 @@ export function MyScreen({ c, data, settings, now, alerts = [], metro = null, on
     return (
       <Screen c={c}>
         {alerts.map((a) => <AlertBanner key={a.id} c={c} alert={a} />)}
-        <MetroCard c={c} metro={metro} now={now} />
+        <MetroCard c={c} metro={transportPrefs(settings).metro ? metro : null} now={now} />
+        <TransportBlock c={c} data={data} settings={settings} now={now} onPickTransport={onPickTransport} onDismissHint={onDismissHint} />
         <View>
           <Label c={c}>{op.long}</Label>
           <T c={c} display style={{ fontSize: 24, lineHeight: 30 }}>Оберіть свою групу</T>
@@ -610,7 +709,8 @@ export function MyScreen({ c, data, settings, now, alerts = [], metro = null, on
     return (
       <Screen c={c}>
         {alerts.map((a) => <AlertBanner key={a.id} c={c} alert={a} />)}
-        <MetroCard c={c} metro={metro} now={now} />
+        <MetroCard c={c} metro={transportPrefs(settings).metro ? metro : null} now={now} />
+        <TransportBlock c={c} data={data} settings={settings} now={now} onPickTransport={onPickTransport} onDismissHint={onDismissHint} />
         <Pressable onPress={onChangeQueue} accessibilityRole="button" accessibilityLabel="Змінити постачальника"
           style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -628,7 +728,8 @@ export function MyScreen({ c, data, settings, now, alerts = [], metro = null, on
   return (
     <Screen c={c}>
       {alerts.map((a) => <AlertBanner key={a.id} c={c} alert={a} />)}
-        <MetroCard c={c} metro={metro} now={now} />
+        <MetroCard c={c} metro={transportPrefs(settings).metro ? metro : null} now={now} />
+        <TransportBlock c={c} data={data} settings={settings} now={now} onPickTransport={onPickTransport} onDismissHint={onDismissHint} />
       <Pressable onPress={onChangeQueue} accessibilityRole="button" accessibilityLabel="Змінити чергу"
         style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <View>
@@ -769,7 +870,7 @@ export function NewsScreen({ c }) {
 }
 
 // ---------------- Налаштування ----------------
-export function SettingsScreen({ c, settings, data, onChange, onReset, onPreview, onChangeQueue }) {
+export function SettingsScreen({ c, settings, data, onChange, onReset, onPreview, onChangeQueue, onPickTransport }) {
   const set = (patch) => onChange({ ...settings, ...patch });
   const sm = opMode(data, settings.operator);
   const individual = sm.individual;
@@ -793,12 +894,24 @@ export function SettingsScreen({ c, settings, data, onChange, onReset, onPreview
       </View>
 
       <View style={{ gap: 10 }}>
+        <Label c={c}>Мій транспорт</Label>
+        <Pressable onPress={onPickTransport} accessibilityRole="button" accessibilityLabel="Обрати транспорт для сповіщень">
+          <Card c={c} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T c={c} style={{ color: c.muted, fontSize: 14 }}>Сповіщення про зупинку й відновлення</T>
+              <T c={c} style={{ fontWeight: '700', fontSize: 17 }}>{prefsSummary(transportPrefs(settings))}</T>
+            </View>
+            <T c={c} style={{ color: c.accent, fontWeight: '600' }}>Змінити</T>
+          </Card>
+        </Pressable>
+      </View>
+
+      <View style={{ gap: 10 }}>
         <Label c={c}>Сповіщення</Label>
         <Card c={c} style={{ paddingVertical: 6 }}>
           <ToggleRow c={c} label="Новий графік і зміни" hint={individual ? `${OPERATORS[settings.operator].short} зараз не публікує графіки за чергами` : pickGroup ? 'Після вибору групи' : `Для ${sm.gen} ${settings.queue}`} value={settings.notifyChanges} onChange={(v) => set({ notifyChanges: v })} />
           <View style={{ height: 1, backgroundColor: c.line }} />
           <ToggleRow c={c} label="Екстрені відключення" hint="Окремий гучніший сигнал і повідомлення на головному екрані" value={settings.notifyEmergency} onChange={(v) => set({ notifyEmergency: v })} />
-          <ToggleRow c={c} label="Метро" hint="Коли метро зупиняють, відновлюють або вводять графік вихідного дня" value={settings.notifyMetro !== false} onChange={(v) => set({ notifyMetro: v })} />
         </Card>
         <T c={c} style={{ fontWeight: '600' }}>Нагадувати перед відключенням</T>
         <Segmented c={c} options={REMIND_OPTIONS} value={settings.remind} onChange={(v) => set({ remind: v })} />

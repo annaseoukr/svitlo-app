@@ -155,7 +155,12 @@ export function demoData() {
     },
     alerts: [],
     // Метро в демо — як на metro.dp.ua 8.12.2026
-    transport: { metro: { status: 'reduced', text: 'Метрополітен працює зі збільшеними інтервалами руху поїздів (графік вихідного дня)', since: `${today}T18:26:00+02:00`, url: 'https://metro.dp.ua/' } },
+    transport: {
+      updates: [
+        { id: 'd1', kind: 'changed', tram: ['12'], trol: ['16', '19', '21'], text: 'Трамвай №12 курсує скороченою схемою. Тролейбуси №16, 19, 21 — до Майдану Космічного.', at: `${today}T16:55:00+02:00`, url: 'https://t.me/DepTrDMR' },
+        { id: 'd2', kind: 'stopped', trol: ['17', '20'], text: 'Тролейбуси №17 і 20 тимчасово призупинені.', at: `${today}T16:56:00+02:00`, url: 'https://t.me/DepTrDMR' },
+      ],
+      metro: { status: 'reduced', text: 'Метрополітен працює зі збільшеними інтервалами руху поїздів (графік вихідного дня)', since: `${today}T18:26:00+02:00`, url: 'https://metro.dp.ua/' } },
   };
 }
 
