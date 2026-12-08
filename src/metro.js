@@ -100,7 +100,8 @@ export function prefsSummary(p) {
 // Для реєстрації сповіщень: «t:12,r:А» (t — трамвай, r — тролейбус).
 export const routesKey = (p) => [...p.tram.map((x) => `t:${x}`), ...p.trol.map((x) => `r:${x}`)].join(',');
 
-const touches = (u, p) => u.all ? hasRoutes(p) : (u.tram || []).some((x) => p.tram.includes(String(x))) || (u.trol || []).some((x) => p.trol.includes(String(x)));
+// «Рух усіх трамваїв» не стосується тих, хто обрав лише тролейбуси (scope — з плагіна 0.5.6).
+const touches = (u, p) => u.all ? (Array.isArray(u.scope) && u.scope.length ? u.scope.some((t) => p[t]?.length) : hasRoutes(p)) : (u.tram || []).some((x) => p.tram.includes(String(x))) || (u.trol || []).some((x) => p.trol.includes(String(x)));
 
 // Повідомлення, які стосуються людини: свіжі, і не перекриті пізнішим «відновлено».
 export function relevantUpdates(updates, p, nowMs = Date.now()) {

@@ -48,6 +48,10 @@ async function ensureChannels() {
     name: 'Екстрені відключення', importance: N.AndroidImportance.MAX,
     sound: ALARM, enableVibrate: true, vibrationPattern: [0, 500, 250, 500, 250, 500],
   });
+  await N.setNotificationChannelAsync('transport', {
+    name: 'Метро й електротранспорт', importance: N.AndroidImportance.HIGH,
+    sound: NOTIFY, enableVibrate: true, vibrationPattern: [0, 250, 150, 250],
+  });
   channelsReady = true;
 }
 
