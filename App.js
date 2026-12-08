@@ -5,6 +5,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { BrandCross, T } from './src/components';
 import { OPERATORS, loadSchedule, norm, needsGroup, opMode } from './src/data';
 import { groupFor } from './src/address';
+import { fetchMetroDirect } from './src/metro';
 import { AllScreen, MyScreen, NewsScreen, Onboarding, QueuePicker, SettingsScreen } from './src/screens';
 import { registerBackground } from './src/background';
 import { applyUpdateIfAny } from './src/updates';
@@ -13,7 +14,7 @@ import { load, remove, save } from './src/storage';
 import { useColors } from './src/theme';
 import { addDays, fmtDate, kyivNow } from './src/time';
 
-const DEFAULTS = { operator: 'cek', queue: '1.1', notifyChanges: true, notifyEmergency: true, remind: 15, remindOn: 0, onboarded: false };
+const DEFAULTS = { operator: 'cek', queue: '1.1', notifyChanges: true, notifyEmergency: true, notifyMetro: true, remind: 15, remindOn: 0, onboarded: false };
 const KEY = 'svitlo.settings.v1';
 
 const TABS = [
@@ -62,6 +63,15 @@ function Main() {
   const [data, setData] = useState(null);
   const [tab, setTab] = useState('my');
   const [toast, setToast] = useState(null);
+  // Метро: із сайту Dnipro media (плагін стежить за metro.dp.ua), а якщо там поля ще немає — читаємо плашку самі.
+  const [metroDirect, setMetroDirect] = useState(null);
+  const metro = data?.transport?.metro || metroDirect;
+  useEffect(() => {
+    if (!data || data.transport?.metro) return;
+    let live = true;
+    fetchMetroDirect().then((m) => { if (live && m) setMetroDirect(m); });
+    return () => { live = false; };
+  }, [data?.generated_at]);
   const [picker, setPicker] = useState(false);
   const [now, setNow] = useState(kyivNow());
   const [net, setNet] = useState({ offline: false, fetchedAt: null, loaded: false });
@@ -172,7 +182,7 @@ function Main() {
         </View>
 
         <View style={{ flex: 1 }}>
-          {tab === 'my' ? <MyScreen c={c} data={data} settings={settings} now={now} alerts={alerts} onChangeQueue={() => setPicker(true)} onFindAddress={() => setPicker('address')} /> : null}
+          {tab === 'my' ? <MyScreen c={c} data={data} settings={settings} now={now} alerts={alerts} metro={metro} onChangeQueue={() => setPicker(true)} onFindAddress={() => setPicker('address')} /> : null}
           {tab === 'all' ? <AllScreen c={c} data={data} settings={settings} now={now} /> : null}
           {tab === 'news' ? <NewsScreen c={c} /> : null}
           {tab === 'settings' ? (

@@ -154,6 +154,8 @@ export function demoData() {
       } },
     },
     alerts: [],
+    // Метро в демо — як на metro.dp.ua 8.12.2026
+    transport: { metro: { status: 'reduced', text: 'Метрополітен працює зі збільшеними інтервалами руху поїздів (графік вихідного дня)', since: `${today}T18:26:00+02:00`, url: 'https://metro.dp.ua/' } },
   };
 }
 

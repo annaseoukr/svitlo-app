@@ -362,6 +362,7 @@ export function Onboarding({ c, initial, data, onDone }) {
           <Card c={c} style={{ paddingVertical: 6 }}>
             <ToggleRow c={c} label="Новий графік і зміни" hint="Щойно оператор опублікує або змінить графік" value={s.notifyChanges} onChange={(v) => setS({ ...s, notifyChanges: v })} />
             <ToggleRow c={c} label="Екстрені відключення" hint="Коли графіки перестають діяти" value={s.notifyEmergency} onChange={(v) => setS({ ...s, notifyEmergency: v })} />
+            <ToggleRow c={c} label="Метро" hint="Зупинка, відновлення, графік вихідного дня" value={s.notifyMetro !== false} onChange={(v) => setS({ ...s, notifyMetro: v })} />
           </Card>
           <T c={c} style={{ fontWeight: '600' }}>Нагадувати перед відключенням</T>
           <Segmented c={c} options={REMIND_OPTIONS} value={s.remind} onChange={(v) => setS({ ...s, remind: v })} />
@@ -518,6 +519,41 @@ function DayBlock({ c, day, queue, nowMin, op, today }) {
   );
 }
 
+// ---------------- Метро ----------------
+// Показуємо лише коли щось не так: збільшені інтервали (жовта), зупинка (помаранчева) або щойно відновили (мʼятна).
+export function MetroCard({ c, metro, now }) {
+  if (!metro) return null;
+  const resumedAt = metro.resumed_at ? Date.parse(metro.resumed_at) : 0;
+  const resumed = metro.status === 'normal' && resumedAt && Date.now() - resumedAt < 3 * 3600000;
+  if (metro.status === 'normal' && !resumed) return null;
+  const v = metro.status === 'stopped'
+    ? { bg: c.warnSoft, border: c.warn, ink: c.ink, badgeBg: c.warn, badgeInk: '#FFFFFF', title: 'Метро не працює' }
+    : metro.status === 'reduced'
+      ? { bg: c.yellow, border: c.yellow, ink: '#000000', badgeBg: '#000000', badgeInk: c.yellow, title: 'Метро: збільшені інтервали' }
+      : resumed
+        ? { bg: c.on, border: c.on, ink: '#000000', badgeBg: '#000000', badgeInk: c.on, title: 'Метро відновило роботу' }
+        : { bg: c.surface, border: c.line, ink: c.ink, badgeBg: c.ink, badgeInk: c.bg, title: 'Метро' };
+  const sub = metro.status === 'reduced' && /вихідного/i.test(metro.text || '') ? 'Графік вихідного дня'
+    : metro.status === 'stopped' ? (/укритт/i.test(metro.text || '') ? 'Станції працюють як укриття' : (metro.text || ''))
+    : resumed ? 'Поїзди курсують' : (metro.text || '');
+  const since = metro.since && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(metro.since)
+    ? (metro.since.slice(0, 10) === now?.date ? `з ${metro.since.slice(11, 16)}` : `з ${fmtDate(metro.since.slice(0, 10))}`) : '';
+  return (
+    <ExtLink href={metro.url || 'https://metro.dp.ua/'} accessibilityLabel={`${v.title}. ${sub}. Відкрити сайт метрополітену`}>
+      <View style={{ backgroundColor: v.bg, borderColor: v.border, borderWidth: 1, borderRadius: 18, paddingVertical: 12, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: v.badgeBg, alignItems: 'center', justifyContent: 'center' }}>
+          <T c={c} style={{ color: v.badgeInk, fontWeight: '900', fontSize: 18 }}>М</T>
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T c={c} style={{ color: v.ink, fontWeight: '800', fontSize: 16 }}>{v.title}</T>
+          {sub || since ? <T c={c} style={{ color: v.ink, opacity: 0.75, fontSize: 14 }}>{[sub, since].filter(Boolean).join(' · ')}</T> : null}
+        </View>
+        <T c={c} style={{ color: v.ink, fontSize: 22, opacity: 0.6 }}>›</T>
+      </View>
+    </ExtLink>
+  );
+}
+
 export function AlertBanner({ c, alert }) {
   if (!alert) return null;
   return (
@@ -538,7 +574,7 @@ export function AlertBanner({ c, alert }) {
   );
 }
 
-export function MyScreen({ c, data, settings, now, alerts = [], onChangeQueue, onFindAddress }) {
+export function MyScreen({ c, data, settings, now, alerts = [], metro = null, onChangeQueue, onFindAddress }) {
   const [which, setWhich] = useState('today');
   const op = OPERATORS[settings.operator];
   const days = data?.operators?.[settings.operator]?.days || {};
@@ -554,6 +590,7 @@ export function MyScreen({ c, data, settings, now, alerts = [], onChangeQueue, o
     return (
       <Screen c={c}>
         {alerts.map((a) => <AlertBanner key={a.id} c={c} alert={a} />)}
+        <MetroCard c={c} metro={metro} now={now} />
         <View>
           <Label c={c}>{op.long}</Label>
           <T c={c} display style={{ fontSize: 24, lineHeight: 30 }}>Оберіть свою групу</T>
@@ -573,6 +610,7 @@ export function MyScreen({ c, data, settings, now, alerts = [], onChangeQueue, o
     return (
       <Screen c={c}>
         {alerts.map((a) => <AlertBanner key={a.id} c={c} alert={a} />)}
+        <MetroCard c={c} metro={metro} now={now} />
         <Pressable onPress={onChangeQueue} accessibilityRole="button" accessibilityLabel="Змінити постачальника"
           style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -590,6 +628,7 @@ export function MyScreen({ c, data, settings, now, alerts = [], onChangeQueue, o
   return (
     <Screen c={c}>
       {alerts.map((a) => <AlertBanner key={a.id} c={c} alert={a} />)}
+        <MetroCard c={c} metro={metro} now={now} />
       <Pressable onPress={onChangeQueue} accessibilityRole="button" accessibilityLabel="Змінити чергу"
         style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <View>
@@ -759,6 +798,7 @@ export function SettingsScreen({ c, settings, data, onChange, onReset, onPreview
           <ToggleRow c={c} label="Новий графік і зміни" hint={individual ? `${OPERATORS[settings.operator].short} зараз не публікує графіки за чергами` : pickGroup ? 'Після вибору групи' : `Для ${sm.gen} ${settings.queue}`} value={settings.notifyChanges} onChange={(v) => set({ notifyChanges: v })} />
           <View style={{ height: 1, backgroundColor: c.line }} />
           <ToggleRow c={c} label="Екстрені відключення" hint="Окремий гучніший сигнал і повідомлення на головному екрані" value={settings.notifyEmergency} onChange={(v) => set({ notifyEmergency: v })} />
+          <ToggleRow c={c} label="Метро" hint="Коли метро зупиняють, відновлюють або вводять графік вихідного дня" value={settings.notifyMetro !== false} onChange={(v) => set({ notifyMetro: v })} />
         </Card>
         <T c={c} style={{ fontWeight: '600' }}>Нагадувати перед відключенням</T>
         <Segmented c={c} options={REMIND_OPTIONS} value={settings.remind} onChange={(v) => set({ remind: v })} />
