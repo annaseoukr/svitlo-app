@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Keyboard, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { DNIPRO, addrLabel, groupFor, searchCities, searchHouses, searchStreets } from './address';
-import { DEPTR_URL, hasRoutes, prefsSummary, relevantUpdates, routeLists, routesLabel, transportPrefs } from './metro';
+import { DEPTR_URL, cleanText, currentStatus, hasRoutes, prefsSummary, routeLists, rowLabel, statusTitle, transportPrefs } from './metro';
 import { BrandCross, Btn, Card, ExtLink, Label, Legend, QueueGrid, Segmented, Strip, T, ToggleRow } from './components';
 import { CHECK_URLS, OPERATORS, QUEUES, SITE, SITE_NEWS, loadNews, needsGroup, norm, opMode, statusNow } from './data';
 import { notificationsAvailable, openNotificationSettings } from './reminders';
@@ -556,26 +556,31 @@ export function MetroCard({ c, metro, now }) {
 }
 
 // ---------------- Трамваї й тролейбуси ----------------
-function TransportCard({ c, u, prefs, now }) {
-  const v = u.kind === 'stopped'
-    ? { bg: c.warnSoft, border: c.warn, ink: c.ink, badgeBg: c.warn, badgeInk: '#FFFFFF', title: u.all ? 'Електротранспорт не курсує' : 'Не курсують' }
-    : u.kind === 'resumed'
-      ? { bg: c.on, border: c.on, ink: '#000000', badgeBg: '#000000', badgeInk: c.on, title: 'Рух відновлено' }
-      : { bg: c.yellow, border: c.yellow, ink: '#000000', badgeBg: '#000000', badgeInk: c.yellow, title: 'Зміни в русі' };
-  const badge = u.all ? 'Е' : (u.tram || []).some((x) => prefs.tram.includes(String(x))) ? 'Т' : 'Тб';
+// Один рядок: що зараз із маршрутами (лише найсвіжіший допис для кожного маршруту).
+function TransportRow({ c, row, prefs, now, first }) {
+  const u = row.u;
+  const n = row.tram.length + row.trol.length;
+  const v = u.kind === 'stopped' ? { bg: c.warn, ink: '#FFFFFF' }
+    : u.kind === 'resumed' ? { bg: c.on, ink: '#000000' } : { bg: c.yellow, ink: '#000000' };
+  const badge = row.tram.length && row.trol.length ? 'Е' : row.tram.length ? 'Т' : 'Тб';
   const at = u.at ? (u.at.slice(0, 10) === now?.date ? u.at.slice(11, 16) : `${fmtDate(u.at.slice(0, 10))}, ${u.at.slice(11, 16)}`) : '';
+  const title = statusTitle(u, n);
+  const label = rowLabel(row, prefs);
+  const text = cleanText(u.text);
   return (
-    <ExtLink href={u.url || DEPTR_URL} accessibilityLabel={`${v.title}. ${routesLabel(u, prefs)}. ${u.text || ''}`}>
-      <View style={{ backgroundColor: v.bg, borderColor: v.border, borderWidth: 1, borderRadius: 18, paddingVertical: 12, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: v.badgeBg, alignItems: 'center', justifyContent: 'center' }}>
-          <T c={c} style={{ color: v.badgeInk, fontWeight: '900', fontSize: badge.length > 1 ? 14 : 18 }}>{badge}</T>
+    <ExtLink href={u.url || DEPTR_URL} accessibilityLabel={`${label}: ${title}, ${at}. ${text}`}>
+      <View style={{ flexDirection: 'row', gap: 12, paddingVertical: 12, borderTopWidth: first ? 0 : 1, borderTopColor: c.line }}>
+        <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: v.bg, alignItems: 'center', justifyContent: 'center' }}>
+          <T c={c} style={{ color: v.ink, fontWeight: '900', fontSize: badge.length > 1 ? 14 : 18 }}>{badge}</T>
         </View>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <T c={c} style={{ color: v.ink, fontWeight: '800', fontSize: 16 }}>{v.title}{at ? <T c={c} style={{ color: v.ink, opacity: 0.6, fontWeight: '500', fontSize: 14 }}>{`  ${at}`}</T> : null}</T>
-          <T c={c} style={{ color: v.ink, fontWeight: '600', fontSize: 14 }}>{routesLabel(u, prefs)}</T>
-          {u.text ? <T c={c} numberOfLines={2} style={{ color: v.ink, opacity: 0.75, fontSize: 14 }}>{u.text}</T> : null}
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <T c={c} style={{ fontWeight: '800', fontSize: 16 }}>{label}</T>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+            <T c={c} style={{ fontWeight: '700', fontSize: 15, color: u.kind === 'stopped' ? c.warn : c.ink, flexShrink: 1 }}>{title}</T>
+            <T c={c} style={{ color: c.muted, fontSize: 14 }}>{at ? `з ${at}` : ''}</T>
+          </View>
+          {text ? <T c={c} numberOfLines={2} style={{ color: c.muted, fontSize: 14 }}>{text}</T> : null}
         </View>
-        <T c={c} style={{ color: v.ink, fontSize: 22, opacity: 0.6 }}>›</T>
       </View>
     </ExtLink>
   );
@@ -583,7 +588,7 @@ function TransportCard({ c, u, prefs, now }) {
 
 export function TransportBlock({ c, data, settings, now, onPickTransport, onDismissHint }) {
   const prefs = transportPrefs(settings);
-  const list = relevantUpdates(data?.transport?.updates, prefs);
+  const rows = currentStatus(data?.transport?.updates, prefs);
   if (!hasRoutes(prefs)) {
     if (settings.transportHint === false || !onPickTransport) return null;
     return (
@@ -597,7 +602,19 @@ export function TransportBlock({ c, data, settings, now, onPickTransport, onDism
       </Card>
     );
   }
-  return list.map((u) => <TransportCard key={u.id} c={c} u={u} prefs={prefs} now={now} />);
+  if (!rows.length) return null;
+  const worst = rows.some((r) => r.u.kind === 'stopped') ? c.warn : rows.some((r) => r.u.kind === 'changed') ? c.yellow : c.on;
+  return (
+    <Card c={c} style={{ paddingVertical: 10, borderColor: worst, borderWidth: 2 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <T c={c} style={{ fontWeight: '700', fontSize: 13, letterSpacing: 0.5, color: c.muted }}>ВАШ ТРАНСПОРТ ЗАРАЗ</T>
+        <ExtLink href={DEPTR_URL} accessibilityLabel="Усі новини каналу «Транспорт Дніпра»">
+          <T c={c} style={{ color: c.accent, fontWeight: '600', fontSize: 14 }}>Усі новини ›</T>
+        </ExtLink>
+      </View>
+      {rows.map((row, i) => <TransportRow key={row.u.id} c={c} row={row} prefs={prefs} now={now} first={i === 0} />)}
+    </Card>
+  );
 }
 
 function RouteChips({ c, all, value, onChange, label }) {

@@ -56,6 +56,9 @@ class DMOA_Transport {
     /** Короткий текст для картки: перше речення без емодзі. */
     public static function summary($text) {
         $t = trim(preg_replace('/\s+/u', ' ', preg_replace('/[\x{1F000}-\x{1FFFF}\x{2600}-\x{27BF}\x{FE0F}]/u', '', strip_tags((string) $text))));
+        // Службове звертання на початку допису: «!! До уваги пасажирів !!», «Увага!».
+        for ($i = 0; $i < 2; $i++) $t = trim(preg_replace('/^[!\x{203C}\x{2049}\s.:–—-]*(до\s+уваги\s+пасажирів|увага|шановні\s+пасажири)[!\x{203C}\x{2049}\s.:–—-]*/iu', '', $t));
+        $t = mb_strtoupper(mb_substr($t, 0, 1)) . mb_substr($t, 1);
         if (mb_strlen($t) <= 180) return $t;
         $cut = mb_substr($t, 0, 180);
         $p = max(mb_strrpos($cut, '. '), mb_strrpos($cut, '! '));
@@ -153,7 +156,8 @@ class DMOA_Transport {
 
     /** Заголовок сповіщення: «Тролейбуси №17, 20: рух призупинено». */
     public static function push_title($update, $hit) {
-        $what = ['stopped' => 'рух призупинено', 'changed' => 'зміни в русі', 'resumed' => 'рух відновлено'][$update['kind']] ?? 'зміни в русі';
+        $what = ['stopped' => 'рух призупинено', 'changed' => 'змінено схему руху', 'resumed' => 'рух відновлено'][$update['kind']] ?? 'змінено схему руху';
+        if ($update['kind'] === 'changed' && preg_match('/відновл/iu', (string) ($update['text'] ?? ''))) $what = 'рух поступово відновлюють';
         $names = [];
         foreach (['tram' => ['Трамвай', 'Трамваї', 'усі трамваї'], 'trol' => ['Тролейбус', 'Тролейбуси', 'усі тролейбуси']] as $type => [$one, $many, $all]) {
             if (empty($hit[$type])) continue;

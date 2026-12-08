@@ -117,6 +117,49 @@ export function relevantUpdates(updates, p, nowMs = Date.now()) {
   return out.slice(0, 3);
 }
 
+// Прибирає службові звертання на початку допису: «‼️ До уваги пасажирів ‼️», «Увага!».
+export function cleanText(t) {
+  let s = String(t || '').replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}\u{FE0F}\u203C\u2049]/gu, '').replace(/\s+/g, ' ').trim();
+  for (let i = 0; i < 2; i++) s = s.replace(/^[!\s.:–—-]*(до\s+уваги\s+пасажирів|увага|шановні\s+пасажири)[!\s.:–—-]*/i, '').trim();
+  return s ? s[0].toUpperCase() + s.slice(1) : s;
+}
+
+// Що зараз з кожним обраним маршрутом: для кожного беремо НАЙСВІЖІШИЙ допис, який його стосується.
+// Старіші дописи про той самий маршрут не показуємо — вони вже неактуальні.
+// Маршрути з однаковим останнім дописом об'єднуємо в один рядок. «Відновлено» показуємо 2 год, далі маршрут вважаємо звичним.
+export function currentStatus(updates, p, nowMs = Date.now()) {
+  const list = (updates || []).filter((u) => u && u.at && nowMs - Date.parse(u.at) < 12 * 3600000)
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const hits = (u, type, r) => u.all ? (!Array.isArray(u.scope) || !u.scope.length || u.scope.includes(type)) : (u[type] || []).map(String).includes(r);
+  const rows = new Map();
+  for (const type of ['tram', 'trol']) {
+    for (const r of p[type] || []) {
+      const u = list.find((x) => hits(x, type, String(r)));
+      if (!u) continue;
+      if (u.kind === 'resumed' && nowMs - Date.parse(u.at) > 2 * 3600000) continue;
+      if (!rows.has(u.id)) rows.set(u.id, { u, tram: [], trol: [] });
+      rows.get(u.id)[type].push(String(r));
+    }
+  }
+  return [...rows.values()].sort((a, b) => Date.parse(b.u.at) - Date.parse(a.u.at));
+}
+
+// Підпис маршрутів рядка: «Тролейбус 16», «Трамваї 1, 3 і тролейбус А». Якщо людина обрала всі маршрути виду — «Усі трамваї».
+export function rowLabel(row, p) {
+  const part = (list, all, one, many, allName) => !list.length ? '' : (list.length === (all || []).length && list.length > 2 ? allName : `${list.length > 1 ? many : one} ${list.join(', ')}`);
+  const a = part(row.tram, p.tram, 'Трамвай', 'Трамваї', 'Усі ваші трамваї');
+  const b = part(row.trol, p.trol, 'Тролейбус', 'Тролейбуси', 'Усі ваші тролейбуси');
+  return a && b ? `${a} і ${b[0].toLowerCase()}${b.slice(1)}` : a || b;
+}
+
+// Стан простими словами.
+export function statusTitle(u, n = 1) {
+  if (u.kind === 'stopped') return n > 1 ? 'Не курсують' : 'Не курсує';
+  if (u.kind === 'resumed') return 'Рух відновлено';
+  if (/відновл/i.test(u.text || '')) return 'Рух поступово відновлюють';
+  return 'Змінено схему руху';
+}
+
 // Підпис маршрутів у картці — лише ті, що обрала людина (або «усі»).
 export function routesLabel(u, p) {
   if (u.all) return 'Усі трамваї й тролейбуси';
