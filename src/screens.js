@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Keyboard, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Image, Keyboard, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { DNIPRO, addrLabel, groupFor, searchCities, searchHouses, searchStreets } from './address';
 import { activePromo, promoHref } from './promo';
 import { DEPTR_URL, cleanText, currentStatus, hasRoutes, prefsSummary, routeLists, rowLabel, statusTitle, transportPrefs } from './metro';
@@ -785,34 +785,111 @@ export function MyScreen({ c, data, settings, now, alerts = [], metro = null, on
 }
 
 // ---------------- Картка-запрошення («Куля бажань») ----------------
+// Сніг: легкі пластівці падають за текстом. Якщо в телефоні ввімкнено «Зменшити рух» — сніг стоїть на місці.
+const FLAKES = Array.from({ length: 32 }, (_, i) => {
+  const r = (n) => { const x = Math.sin(i * 97.13 + n * 13.7) * 10000; return x - Math.floor(x); };
+  return { x: r(1), size: 2 + Math.round(r(2) * 4), dur: 5200 + r(3) * 5200, delay: r(4), drift: (r(5) - 0.5) * 26, op: 0.45 + r(6) * 0.5, star: i % 7 === 3 };
+});
+
+function Snow({ width, height, still }) {
+  const t = useRef(FLAKES.map(() => new Animated.Value(0))).current;
+  useEffect(() => {
+    if (!height || still) return undefined;
+    const loops = FLAKES.map((f, i) => {
+      t[i].setValue(f.delay);
+      const first = Animated.timing(t[i], { toValue: 1, duration: f.dur * (1 - f.delay), easing: Easing.linear, useNativeDriver: true });
+      const loop = Animated.loop(Animated.sequence([
+        Animated.timing(t[i], { toValue: 0, duration: 0, useNativeDriver: true }),
+        Animated.timing(t[i], { toValue: 1, duration: f.dur, easing: Easing.linear, useNativeDriver: true }),
+      ]));
+      const a = Animated.sequence([first, loop]);
+      a.start();
+      return a;
+    });
+    return () => loops.forEach((a) => a.stop());
+  }, [height, still]);
+  if (!width || !height) return null;
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height }}>
+      {FLAKES.map((f, i) => {
+        const style = {
+          position: 'absolute', left: f.x * (width - 8), top: -10, opacity: f.op,
+          transform: still ? [{ translateY: f.delay * height }] : [
+            { translateY: t[i].interpolate({ inputRange: [0, 1], outputRange: [0, height + 20] }) },
+            { translateX: t[i].interpolate({ inputRange: [0, 0.25, 0.5, 0.75, 1], outputRange: [0, f.drift, 0, -f.drift, 0] }) },
+          ],
+        };
+        return f.star
+          ? <Animated.Text key={i} style={[style, { color: '#E8DE6D', fontSize: 9 + f.size }]}>✦</Animated.Text>
+          : <Animated.View key={i} style={[style, { width: f.size, height: f.size, borderRadius: f.size / 2, backgroundColor: '#FFFFFF' }]} />;
+      })}
+    </View>
+  );
+}
+
+// Куля м'яко «дихає» м'ятним сяйвом і ледь погойдується.
+function Ball({ uri, still }) {
+  const a = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (still) return undefined;
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(a, { toValue: 1, duration: 1800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      Animated.timing(a, { toValue: 0, duration: 1800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [still]);
+  const glow = { transform: [{ scale: a.interpolate({ inputRange: [0, 1], outputRange: [1, 1.1] }) }], opacity: a.interpolate({ inputRange: [0, 1], outputRange: [0.15, 0.45] }) };
+  const float = { transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [2, -3] }) }] };
+  return (
+    <View style={{ width: 84, height: 84, alignItems: 'center', justifyContent: 'center' }}>
+      <Animated.View style={[{ position: 'absolute', width: 84, height: 84, borderRadius: 42, backgroundColor: '#B7CCBA' }, glow]} />
+      <Animated.View style={[{ width: 72, height: 72, borderRadius: 36, padding: 3, backgroundColor: '#B7CCBA' }, float]}>
+        {uri ? <Image source={{ uri }} style={{ width: 66, height: 66, borderRadius: 33, backgroundColor: '#000000' }} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}
+      </Animated.View>
+    </View>
+  );
+}
+
 // Спокійна картка внизу головного екрана: не перекриває графік, закривається хрестиком назавжди.
 export function PromoCard({ c, data, settings, now, onOpen, onHide }) {
   const p = activePromo(data, settings, now.date);
   if (!p) return null;
+  return <PromoInner c={c} p={p} settings={settings} onOpen={onOpen} onHide={onHide} />;
+}
+
+function PromoInner({ c, p, settings, onOpen, onHide }) {
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const [still, setStill] = useState(false);
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled?.().then((v) => setStill(!!v)).catch(() => {});
+  }, []);
   const href = promoHref(p, settings, 'home');
   const open = () => { onOpen?.(p.id); if (Platform.OS !== 'web') Linking.openURL(href); };
-  // Чорна картка у світлій темі; у темній — звичайна поверхня з рамкою, щоб не зливалася з тлом.
-  const dark = c.bg !== '#FFFFFF' && c.bg !== '#ffffff' && c.bg !== 'white';
+  // Чорна картка в обох темах; у темній — з м'ятною рамкою, щоб не зливалася з тлом.
+  const dark = c.bg === '#000000';
   return (
-    <View style={{ backgroundColor: dark ? c.surface : '#000000', borderRadius: 18, overflow: 'hidden', borderWidth: dark ? 1 : 0, borderColor: c.line }}>
+    <View onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
+      style={{ backgroundColor: '#000000', borderRadius: 20, overflow: 'hidden', borderWidth: dark ? 1 : 0, borderColor: 'rgba(183,204,186,0.45)' }}>
+      <Snow width={box.w} height={box.h} still={still} />
       <Pressable onPress={open} href={Platform.OS === 'web' ? href : undefined} hrefAttrs={{ target: '_blank', rel: 'noopener' }}
         accessibilityRole="link" accessibilityLabel={`${p.title}. ${p.text} ${p.cta}`}
-        style={({ pressed }) => ({ flexDirection: 'row', gap: 14, padding: 16, paddingRight: 44, opacity: pressed ? 0.85 : 1 })}>
-        <View style={{ width: 68, height: 68, borderRadius: 34, padding: 3, backgroundColor: '#B7CCBA' }}>
-          {p.image ? <Image source={{ uri: p.image }} style={{ width: 62, height: 62, borderRadius: 31, backgroundColor: '#000000' }} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}
-        </View>
-        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <T c={c} style={{ color: '#E8DE6D', fontSize: 13, fontWeight: '700', letterSpacing: 0.4 }}>✦ НОВОРІЧНЕ</T>
+        style={({ pressed }) => ({ padding: 16, gap: 14, opacity: pressed ? 0.88 : 1 })}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingRight: 24 }}>
+          <Ball uri={p.image} still={still} />
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <T c={c} style={{ color: '#E8DE6D', fontSize: 12, fontWeight: '700', letterSpacing: 0.8 }}>✦ НОВОРІЧНЕ</T>
+            <T c={c} style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 20, lineHeight: 24 }}>{p.title}</T>
+            <T c={c} style={{ color: 'rgba(255,255,255,0.8)', fontSize: 14, lineHeight: 20 }}>{p.text}</T>
           </View>
-          <T c={c} style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 18, lineHeight: 23 }}>{p.title}</T>
-          <T c={c} style={{ color: 'rgba(255,255,255,0.78)', fontSize: 14, lineHeight: 20 }}>{p.text}</T>
-          <T c={c} style={{ color: '#E8DE6D', fontWeight: '700', fontSize: 15, marginTop: 4 }}>{p.cta} ›</T>
+        </View>
+        <View style={{ backgroundColor: '#E8DE6D', borderRadius: 999, paddingVertical: 11, alignItems: 'center' }}>
+          <T c={c} style={{ color: '#000000', fontWeight: '800', fontSize: 15, lineHeight: 20 }}>{p.cta} ›</T>
         </View>
       </Pressable>
       <Pressable onPress={() => onHide?.(p.id)} accessibilityRole="button" accessibilityLabel="Сховати запрошення"
-        hitSlop={10} style={{ position: 'absolute', top: 8, right: 8, width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
-        <T c={c} style={{ color: 'rgba(255,255,255,0.55)', fontSize: 18, lineHeight: 20 }}>✕</T>
+        hitSlop={10} style={{ position: 'absolute', top: 6, right: 6, width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
+        <T c={c} style={{ color: 'rgba(255,255,255,0.55)', fontSize: 16, lineHeight: 18 }}>✕</T>
       </Pressable>
     </View>
   );
