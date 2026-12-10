@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Keyboard, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, Keyboard, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { DNIPRO, addrLabel, groupFor, searchCities, searchHouses, searchStreets } from './address';
+import { activePromo, promoHref } from './promo';
 import { DEPTR_URL, cleanText, currentStatus, hasRoutes, prefsSummary, routeLists, rowLabel, statusTitle, transportPrefs } from './metro';
 import { BrandCross, Btn, Card, ExtLink, Label, Legend, QueueGrid, Segmented, Strip, T, ToggleRow } from './components';
 import { CHECK_URLS, OPERATORS, QUEUES, SITE, SITE_NEWS, loadNews, needsGroup, norm, opMode, statusNow } from './data';
@@ -689,7 +690,8 @@ export function AlertBanner({ c, alert }) {
   );
 }
 
-export function MyScreen({ c, data, settings, now, alerts = [], metro = null, onChangeQueue, onFindAddress, onPickTransport, onDismissHint }) {
+export function MyScreen({ c, data, settings, now, alerts = [], metro = null, onChangeQueue, onFindAddress, onPickTransport, onDismissHint, onPromoOpen, onPromoHide }) {
+  const promo = <PromoCard c={c} data={data} settings={settings} now={now} onOpen={onPromoOpen} onHide={onPromoHide} />;
   const [which, setWhich] = useState('today');
   const op = OPERATORS[settings.operator];
   const days = data?.operators?.[settings.operator]?.days || {};
@@ -718,6 +720,7 @@ export function MyScreen({ c, data, settings, now, alerts = [], metro = null, on
         </Card>
         <Btn c={c} label="Вказати адресу" onPress={onFindAddress} />
         <Btn c={c} kind="secondary" label="Я знаю номер групи" onPress={onChangeQueue} />
+        {promo}
       </Screen>
     );
   }
@@ -738,6 +741,7 @@ export function MyScreen({ c, data, settings, now, alerts = [], metro = null, on
         </Pressable>
         {emergency ? <StatusCard c={c} st={st} op={op.short} emergency={emergency} /> : null}
         <IndividualCard c={c} op={op.short} mode={mode} />
+        {promo}
       </Screen>
     );
   }
@@ -775,7 +779,42 @@ export function MyScreen({ c, data, settings, now, alerts = [], metro = null, on
           <T c={c} style={{ color: c.accent, fontSize: 22 }}>›</T>
         </Card>
       </ExtLink>
+      {promo}
     </Screen>
+  );
+}
+
+// ---------------- Картка-запрошення («Куля бажань») ----------------
+// Спокійна картка внизу головного екрана: не перекриває графік, закривається хрестиком назавжди.
+export function PromoCard({ c, data, settings, now, onOpen, onHide }) {
+  const p = activePromo(data, settings, now.date);
+  if (!p) return null;
+  const href = promoHref(p, settings, 'home');
+  const open = () => { onOpen?.(p.id); if (Platform.OS !== 'web') Linking.openURL(href); };
+  // Чорна картка у світлій темі; у темній — звичайна поверхня з рамкою, щоб не зливалася з тлом.
+  const dark = c.bg !== '#FFFFFF' && c.bg !== '#ffffff' && c.bg !== 'white';
+  return (
+    <View style={{ backgroundColor: dark ? c.surface : '#000000', borderRadius: 18, overflow: 'hidden', borderWidth: dark ? 1 : 0, borderColor: c.line }}>
+      <Pressable onPress={open} href={Platform.OS === 'web' ? href : undefined} hrefAttrs={{ target: '_blank', rel: 'noopener' }}
+        accessibilityRole="link" accessibilityLabel={`${p.title}. ${p.text} ${p.cta}`}
+        style={({ pressed }) => ({ flexDirection: 'row', gap: 14, padding: 16, paddingRight: 44, opacity: pressed ? 0.85 : 1 })}>
+        <View style={{ width: 68, height: 68, borderRadius: 34, padding: 3, backgroundColor: '#B7CCBA' }}>
+          {p.image ? <Image source={{ uri: p.image }} style={{ width: 62, height: 62, borderRadius: 31, backgroundColor: '#000000' }} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}
+        </View>
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <T c={c} style={{ color: '#E8DE6D', fontSize: 13, fontWeight: '700', letterSpacing: 0.4 }}>✦ НОВОРІЧНЕ</T>
+          </View>
+          <T c={c} style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 18, lineHeight: 23 }}>{p.title}</T>
+          <T c={c} style={{ color: 'rgba(255,255,255,0.78)', fontSize: 14, lineHeight: 20 }}>{p.text}</T>
+          <T c={c} style={{ color: '#E8DE6D', fontWeight: '700', fontSize: 15, marginTop: 4 }}>{p.cta} ›</T>
+        </View>
+      </Pressable>
+      <Pressable onPress={() => onHide?.(p.id)} accessibilityRole="button" accessibilityLabel="Сховати запрошення"
+        hitSlop={10} style={{ position: 'absolute', top: 8, right: 8, width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
+        <T c={c} style={{ color: 'rgba(255,255,255,0.55)', fontSize: 18, lineHeight: 20 }}>✕</T>
+      </Pressable>
+    </View>
   );
 }
 

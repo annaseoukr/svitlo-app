@@ -183,7 +183,9 @@ function Main() {
         </View>
 
         <View style={{ flex: 1 }}>
-          {tab === 'my' ? <MyScreen c={c} data={data} settings={settings} now={now} alerts={alerts} metro={metro} onPickTransport={() => setTransportOpen(true)} onDismissHint={() => update({ ...settings, transportHint: false })} onChangeQueue={() => setPicker(true)} onFindAddress={() => setPicker('address')} /> : null}
+          {tab === 'my' ? <MyScreen c={c} data={data} settings={settings} now={now} alerts={alerts} metro={metro} onPickTransport={() => setTransportOpen(true)} onDismissHint={() => update({ ...settings, transportHint: false })}
+            onPromoOpen={(id) => { if (!(settings.promoClicked || []).includes(id)) update({ ...settings, promoClicked: [...(settings.promoClicked || []), id] }); }}
+            onPromoHide={(id) => update({ ...settings, promoHidden: [...(settings.promoHidden || []), id] })} onChangeQueue={() => setPicker(true)} onFindAddress={() => setPicker('address')} /> : null}
           {tab === 'all' ? <AllScreen c={c} data={data} settings={settings} now={now} /> : null}
           {tab === 'news' ? <NewsScreen c={c} /> : null}
           {tab === 'settings' ? (
