@@ -828,26 +828,79 @@ function Snow({ width, height, still }) {
 }
 
 // Куля м'яко «дихає» м'ятним сяйвом і ледь погойдується.
-function Ball({ uri, still }) {
+function Ball({ uri, still, size = 108 }) {
   const a = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (still) return undefined;
     const loop = Animated.loop(Animated.sequence([
-      Animated.timing(a, { toValue: 1, duration: 1800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-      Animated.timing(a, { toValue: 0, duration: 1800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      Animated.timing(a, { toValue: 1, duration: 2000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      Animated.timing(a, { toValue: 0, duration: 2000, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
     ]));
     loop.start();
     return () => loop.stop();
   }, [still]);
-  const glow = { transform: [{ scale: a.interpolate({ inputRange: [0, 1], outputRange: [1, 1.1] }) }], opacity: a.interpolate({ inputRange: [0, 1], outputRange: [0.15, 0.45] }) };
-  const float = { transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [2, -3] }) }] };
+  const glow = { transform: [{ scale: a.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1.12] }) }], opacity: a.interpolate({ inputRange: [0, 1], outputRange: [0.25, 0.55] }) };
+  const float = { transform: [{ translateY: a.interpolate({ inputRange: [0, 1], outputRange: [3, -4] }) }, { rotate: a.interpolate({ inputRange: [0, 1], outputRange: ['-2deg', '2deg'] }) }] };
   return (
-    <View style={{ width: 84, height: 84, alignItems: 'center', justifyContent: 'center' }}>
-      <Animated.View style={[{ position: 'absolute', width: 84, height: 84, borderRadius: 42, backgroundColor: '#B7CCBA' }, glow]} />
-      <Animated.View style={[{ width: 72, height: 72, borderRadius: 36, padding: 3, backgroundColor: '#B7CCBA' }, float]}>
-        {uri ? <Image source={{ uri }} style={{ width: 66, height: 66, borderRadius: 33, backgroundColor: '#000000' }} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <Animated.View style={[{ position: 'absolute', width: size, height: size, borderRadius: size / 2, backgroundColor: '#B7CCBA' }, glow]} />
+      <Animated.View style={[{ width: size * 0.86, height: size * 0.86, borderRadius: size * 0.43, overflow: 'hidden', borderWidth: 2, borderColor: 'rgba(255,255,255,0.7)' }, float]}>
+        {uri ? <Image source={{ uri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" accessibilityIgnoresInvertColors /> : null}
       </Animated.View>
     </View>
+  );
+}
+
+// Гірлянда вгорі картки: лампочки фірмових кольорів по черзі мерехтять.
+const BULBS = ['#E8DE6D', '#B7CCBA', '#D75632', '#496E99'];
+function Garland({ width, still }) {
+  const a = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (still) return undefined;
+    const loop = Animated.loop(Animated.timing(a, { toValue: 1, duration: 2400, easing: Easing.linear, useNativeDriver: true }));
+    loop.start();
+    return () => loop.stop();
+  }, [still]);
+  if (!width) return null;
+  const n = Math.max(8, Math.round(width / 30));
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height: 30 }}>
+      {Array.from({ length: n }, (_, i) => {
+        const x = (i + 0.5) / n;
+        const y = 4 + Math.sin(x * Math.PI * 3) * 3 + Math.sin(x * Math.PI) * 6;
+        const ph = (i % 4) / 4;
+        const op = still ? 1 : a.interpolate({ inputRange: [0, ph, Math.min(ph + 0.25, 0.999), 1], outputRange: [0.5, 0.5, 1, 0.5] });
+        return (
+          <View key={i} style={{ position: 'absolute', left: x * width - 5, top: y, alignItems: 'center' }}>
+            <View style={{ width: 4, height: 4, backgroundColor: '#333333', borderRadius: 1 }} />
+            <Animated.View style={{ alignItems: 'center', justifyContent: 'center', opacity: op }}>
+              <View style={{ position: 'absolute', width: 22, height: 22, borderRadius: 11, backgroundColor: BULBS[i % 4], opacity: 0.25 }} />
+              <View style={{ width: 10, height: 13, borderRadius: 6, backgroundColor: BULBS[i % 4] }} />
+            </Animated.View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+// Відблиск, що пробігає по кнопці раз на кілька секунд.
+function Shine({ width, still }) {
+  const a = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (still || !width) return undefined;
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(a, { toValue: 1, duration: 900, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
+      Animated.delay(2600),
+      Animated.timing(a, { toValue: 0, duration: 0, useNativeDriver: true }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [still, width]);
+  if (still || !width) return null;
+  return (
+    <Animated.View pointerEvents="none" style={{ position: 'absolute', top: -10, bottom: -10, width: 46, backgroundColor: 'rgba(255,255,255,0.55)',
+      transform: [{ translateX: a.interpolate({ inputRange: [0, 1], outputRange: [-70, width + 30] }) }, { rotate: '18deg' }] }} />
   );
 }
 
@@ -860,36 +913,48 @@ export function PromoCard({ c, data, settings, now, onOpen, onHide }) {
 
 function PromoInner({ c, p, settings, onOpen, onHide }) {
   const [box, setBox] = useState({ w: 0, h: 0 });
+  const [btn, setBtn] = useState(0);
   const [still, setStill] = useState(false);
   useEffect(() => {
     AccessibilityInfo.isReduceMotionEnabled?.().then((v) => setStill(!!v)).catch(() => {});
   }, []);
   const href = promoHref(p, settings, 'home');
   const open = () => { onOpen?.(p.id); if (Platform.OS !== 'web') Linking.openURL(href); };
-  // Чорна картка в обох темах; у темній — з м'ятною рамкою, щоб не зливалася з тлом.
-  const dark = c.bg === '#000000';
   return (
     <View onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
-      style={{ backgroundColor: '#000000', borderRadius: 20, overflow: 'hidden', borderWidth: dark ? 1 : 0, borderColor: 'rgba(183,204,186,0.45)' }}>
+      style={{ backgroundColor: '#000000', borderRadius: 22, overflow: 'hidden', borderWidth: c.bg === '#000000' ? 1 : 0, borderColor: 'rgba(183,204,186,0.45)' }}>
+      {/* Фото набережної ширше за картку й зсунуте праворуч: центр фото (де стоїть куля) опиняється під кулею картки. */}
+      {p.background && box.w ? <Image source={{ uri: p.background }} style={{ position: 'absolute', left: box.w * 0.03, top: 0, width: box.w * 1.5, height: box.h }} resizeMode="cover" /> : null}
+      {/* Плавне затемнення ліворуч і внизу — текст читається на будь-якому фото. */}
+      <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.25)' }} />
+      {Array.from({ length: 12 }, (_, i) => (
+        <View key={'l' + i} pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: `${(12 - i) * 6}%`, backgroundColor: 'rgba(0,0,0,0.06)' }} />
+      ))}
+      {Array.from({ length: 6 }, (_, i) => (
+        <View key={'b' + i} pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: (6 - i) * 16, backgroundColor: 'rgba(0,0,0,0.07)' }} />
+      ))}
       <Snow width={box.w} height={box.h} still={still} />
+      <Garland width={box.w} still={still} />
       <Pressable onPress={open} href={Platform.OS === 'web' ? href : undefined} hrefAttrs={{ target: '_blank', rel: 'noopener' }}
-        accessibilityRole="link" accessibilityLabel={`${p.title}. ${p.text} ${p.cta}`}
-        style={({ pressed }) => ({ padding: 16, gap: 14, opacity: pressed ? 0.88 : 1 })}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingRight: 24 }}>
-          <Ball uri={p.image} still={still} />
-          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-            <T c={c} style={{ color: '#E8DE6D', fontSize: 12, fontWeight: '700', letterSpacing: 0.8 }}>✦ НОВОРІЧНЕ</T>
-            <T c={c} style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 20, lineHeight: 24 }}>{p.title}</T>
-            <T c={c} style={{ color: 'rgba(255,255,255,0.8)', fontSize: 14, lineHeight: 20 }}>{p.text}</T>
+        accessibilityRole="link" accessibilityLabel={`${p.title}. ${p.teaser || p.text} ${p.cta}`}
+        style={({ pressed }) => ({ paddingHorizontal: 18, paddingTop: 36, paddingBottom: 18, gap: 16, opacity: pressed ? 0.9 : 1 })}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+            <T c={c} style={{ color: '#E8DE6D', fontSize: 12, fontWeight: '800', letterSpacing: 1 }}>✦ НОВОРІЧНЕ</T>
+            <T c={c} style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 28, lineHeight: 31, textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 8 }}>{p.title}</T>
+            <T c={c} style={{ color: 'rgba(255,255,255,0.92)', fontSize: 15, lineHeight: 21, textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 6 }}>{p.teaser || p.text}</T>
           </View>
+          <Ball uri={p.ball || p.image} still={still} />
         </View>
-        <View style={{ backgroundColor: '#E8DE6D', borderRadius: 999, paddingVertical: 11, alignItems: 'center' }}>
-          <T c={c} style={{ color: '#000000', fontWeight: '800', fontSize: 15, lineHeight: 20 }}>{p.cta} ›</T>
+        <View onLayout={(e) => setBtn(e.nativeEvent.layout.width)}
+          style={{ backgroundColor: '#E8DE6D', borderRadius: 999, paddingVertical: 13, alignItems: 'center', overflow: 'hidden' }}>
+          <Shine width={btn} still={still} />
+          <T c={c} style={{ color: '#000000', fontWeight: '800', fontSize: 16, lineHeight: 20 }}>{p.cta} ✦</T>
         </View>
       </Pressable>
       <Pressable onPress={() => onHide?.(p.id)} accessibilityRole="button" accessibilityLabel="Сховати запрошення"
-        hitSlop={10} style={{ position: 'absolute', top: 6, right: 6, width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
-        <T c={c} style={{ color: 'rgba(255,255,255,0.55)', fontSize: 16, lineHeight: 18 }}>✕</T>
+        hitSlop={10} style={{ position: 'absolute', top: 34, right: 10, width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.35)' }}>
+        <T c={c} style={{ color: 'rgba(255,255,255,0.85)', fontSize: 14, lineHeight: 16 }}>✕</T>
       </Pressable>
     </View>
   );
