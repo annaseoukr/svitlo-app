@@ -169,5 +169,29 @@ class DMOA_Transport {
         $t = mb_strtoupper(mb_substr($t, 0, 1)) . mb_substr($t, 1);
         return $t . ': ' . $what;
     }
+
+    /**
+     * Стан метро з допису каналу «Транспорт Дніпра»: 'stopped' | 'reduced' | 'normal' або null, якщо допис не про метро.
+     * Беремо лише частини речень, де є «метро»: «трамваї не курсують, метро працює» — про метро тут «працює».
+     */
+    public static function metro_from_post($text) {
+        $t = mb_strtolower((string) $text);
+        if (!preg_match('/метро/u', $t)) return null;
+        $one = function ($x) {
+            if (preg_match('/призупин|не\s+працю|зупинен|припинен|не\s+курсу|укритт/u', $x)) return 'stopped';
+            if (preg_match('/збільшен\S*\s+інтервал|інтервал\S*\s+(руху\s+)?збільш|графік\S*\s+вихідного|скорочен\S*\s+графік/u', $x)) return 'reduced';
+            if (preg_match('/штатн|звичайн|у\s+звичному|відновил|відновлен|працює|курсу[юєї]/u', $x)) return 'normal';
+            return null;
+        };
+        foreach (preg_split('/(?<=[.!?\n])/u', $t) as $sentence) {
+            if (!preg_match('/метро/u', $sentence)) continue;
+            // Спершу — частина речення з «метро» (між комами), далі — усе речення.
+            foreach (preg_split('/[,;:—–]/u', $sentence) as $clause) {
+                if (preg_match('/метро/u', $clause) && ($r = $one($clause))) return $r;
+            }
+            if ($r = $one($sentence)) return $r;
+        }
+        return null;
+    }
 }
 
