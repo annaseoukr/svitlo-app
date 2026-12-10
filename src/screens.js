@@ -920,40 +920,38 @@ function PromoInner({ c, p, settings, onOpen, onHide }) {
   }, []);
   const href = promoHref(p, settings, 'home');
   const open = () => { onOpen?.(p.id); if (Platform.OS !== 'web') Linking.openURL(href); };
+  // Два вигляди: «ніч» — фірмовий синій, «чорний» — фірмовий чорний. Обидва — з гірляндою і снігом.
+  const bg = p.look === 'black' ? '#000000' : '#496E99';
   return (
     <View onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
-      style={{ backgroundColor: '#000000', borderRadius: 22, overflow: 'hidden', borderWidth: c.bg === '#000000' ? 1 : 0, borderColor: 'rgba(183,204,186,0.45)' }}>
-      {/* Фото набережної ширше за картку й зсунуте праворуч: центр фото (де стоїть куля) опиняється під кулею картки. */}
-      {p.background && box.w ? <Image source={{ uri: p.background }} style={{ position: 'absolute', left: box.w * 0.03, top: 0, width: box.w * 1.5, height: box.h }} resizeMode="cover" /> : null}
-      {/* Плавне затемнення ліворуч і внизу — текст читається на будь-якому фото. */}
-      <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.25)' }} />
-      {Array.from({ length: 12 }, (_, i) => (
-        <View key={'l' + i} pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: `${(12 - i) * 6}%`, backgroundColor: 'rgba(0,0,0,0.06)' }} />
-      ))}
-      {Array.from({ length: 6 }, (_, i) => (
-        <View key={'b' + i} pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: (6 - i) * 16, backgroundColor: 'rgba(0,0,0,0.07)' }} />
-      ))}
+      style={{ backgroundColor: bg, borderRadius: 22, overflow: 'hidden', borderWidth: c.bg === '#000000' && p.look === 'black' ? 1 : 0, borderColor: 'rgba(183,204,186,0.45)' }}>
       <Snow width={box.w} height={box.h} still={still} />
       <Garland width={box.w} still={still} />
       <Pressable onPress={open} href={Platform.OS === 'web' ? href : undefined} hrefAttrs={{ target: '_blank', rel: 'noopener' }}
-        accessibilityRole="link" accessibilityLabel={`${p.title}. ${p.teaser || p.text} ${p.cta}`}
-        style={({ pressed }) => ({ paddingHorizontal: 18, paddingTop: 36, paddingBottom: 18, gap: 16, opacity: pressed ? 0.9 : 1 })}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-            <T c={c} style={{ color: '#E8DE6D', fontSize: 12, fontWeight: '800', letterSpacing: 1 }}>✦ НОВОРІЧНЕ</T>
-            <T c={c} style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 28, lineHeight: 31, textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 8 }}>{p.title}</T>
-            <T c={c} style={{ color: 'rgba(255,255,255,0.92)', fontSize: 15, lineHeight: 21, textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 6 }}>{p.teaser || p.text}</T>
+        accessibilityRole="link" accessibilityLabel={`${p.title}. ${p.text} ${(p.perks || []).join(', ')}. ${p.cta}`}
+        style={({ pressed }) => ({ paddingHorizontal: 20, paddingTop: 40, paddingBottom: 20, alignItems: 'center', gap: 10, opacity: pressed ? 0.9 : 1 })}>
+        <Ball uri={p.ball || p.image} still={still} size={104} />
+        <T c={c} style={{ color: '#E8DE6D', fontSize: 12, fontWeight: '800', letterSpacing: 1, marginTop: 2 }}>✦ НОВОРІЧНЕ ВІД DNIPRO MEDIA ✦</T>
+        <T c={c} style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 25, lineHeight: 29, textAlign: 'center' }}>{p.title.replace(' для ', '\nдля ')}</T>
+        <T c={c} style={{ color: 'rgba(255,255,255,0.9)', fontSize: 15, lineHeight: 21, textAlign: 'center' }}>{p.text}</T>
+        {p.perks?.length ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 2 }}>
+            {p.perks.map((x) => (
+              <View key={x} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, paddingVertical: 5, paddingHorizontal: 12, backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)' }}>
+                <T c={c} style={{ color: '#B7CCBA', fontSize: 13, fontWeight: '900', lineHeight: 16 }}>✓</T>
+                <T c={c} style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700', lineHeight: 16 }}>{x}</T>
+              </View>
+            ))}
           </View>
-          <Ball uri={p.ball || p.image} still={still} />
-        </View>
+        ) : null}
         <View onLayout={(e) => setBtn(e.nativeEvent.layout.width)}
-          style={{ backgroundColor: '#E8DE6D', borderRadius: 999, paddingVertical: 13, alignItems: 'center', overflow: 'hidden' }}>
+          style={{ alignSelf: 'stretch', marginTop: 6, backgroundColor: '#E8DE6D', borderRadius: 999, paddingVertical: 13, alignItems: 'center', overflow: 'hidden' }}>
           <Shine width={btn} still={still} />
           <T c={c} style={{ color: '#000000', fontWeight: '800', fontSize: 16, lineHeight: 20 }}>{p.cta} ✦</T>
         </View>
       </Pressable>
       <Pressable onPress={() => onHide?.(p.id)} accessibilityRole="button" accessibilityLabel="Сховати запрошення"
-        hitSlop={10} style={{ position: 'absolute', top: 34, right: 10, width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.35)' }}>
+        hitSlop={10} style={{ position: 'absolute', top: 34, right: 10, width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.25)' }}>
         <T c={c} style={{ color: 'rgba(255,255,255,0.85)', fontSize: 14, lineHeight: 16 }}>✕</T>
       </Pressable>
     </View>
