@@ -117,6 +117,15 @@ function Main() {
 
   const update = useCallback((s) => { setSettings(s); save(KEY, s); }, []);
 
+  // Картку закрили в попередній версії (без часу) — запам'ятовуємо «закрили зараз», і через 3 дні вона повернеться.
+  useEffect(() => {
+    const old = (settings?.promoHidden || []).filter((id) => !settings?.promoHiddenAt?.[id]);
+    if (!old.length) return;
+    const at = { ...(settings.promoHiddenAt || {}) };
+    old.forEach((id) => { at[id] = Date.now(); });
+    update({ ...settings, promoHidden: [], promoHiddenAt: at });
+  }, [settings?.promoHidden?.length]);
+
   // Перевірка: так виглядатимуть нагадування.
   const preview = () => {
     const op = OPERATORS[settings.operator].short;
@@ -185,7 +194,7 @@ function Main() {
         <View style={{ flex: 1 }}>
           {tab === 'my' ? <MyScreen c={c} data={data} settings={settings} now={now} alerts={alerts} metro={metro} onPickTransport={() => setTransportOpen(true)} onDismissHint={() => update({ ...settings, transportHint: false })}
             onPromoOpen={(id) => { if (!(settings.promoClicked || []).includes(id)) update({ ...settings, promoClicked: [...(settings.promoClicked || []), id] }); }}
-            onPromoHide={(id) => update({ ...settings, promoHidden: [...(settings.promoHidden || []), id] })} onChangeQueue={() => setPicker(true)} onFindAddress={() => setPicker('address')} /> : null}
+            onPromoHide={(id) => update({ ...settings, promoHiddenAt: { ...(settings.promoHiddenAt || {}), [id]: Date.now() } })} onChangeQueue={() => setPicker(true)} onFindAddress={() => setPicker('address')} /> : null}
           {tab === 'all' ? <AllScreen c={c} data={data} settings={settings} now={now} /> : null}
           {tab === 'news' ? <NewsScreen c={c} /> : null}
           {tab === 'settings' ? (

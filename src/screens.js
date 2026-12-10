@@ -541,7 +541,7 @@ export function MetroCard({ c, metro, now }) {
   const since = metro.since && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(metro.since)
     ? (metro.since.slice(0, 10) === now?.date ? `з ${metro.since.slice(11, 16)}` : `з ${fmtDate(metro.since.slice(0, 10))}`) : '';
   return (
-    <ExtLink href={metro.url || 'https://metro.dp.ua/'} accessibilityLabel={`${v.title}. ${sub}. Відкрити сайт метрополітену`}>
+    <ExtLink href={metro.url || 'https://metro.dp.ua/'} accessibilityLabel={`${v.title}. ${sub}. ${(metro.url || "").includes("t.me") ? "Відкрити допис каналу «Транспорт Дніпра»" : "Відкрити сайт метрополітену"}`}>
       <View style={{ backgroundColor: v.bg, borderColor: v.border, borderWidth: 1, borderRadius: 18, paddingVertical: 12, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: v.badgeBg, alignItems: 'center', justifyContent: 'center' }}>
           <T c={c} style={{ color: v.badgeInk, fontWeight: '900', fontSize: 18 }}>М</T>
