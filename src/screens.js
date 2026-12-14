@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Image, Keyboard, Linking, Modal, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { DNIPRO, addrLabel, groupFor, searchCities, searchHouses, searchStreets } from './address';
 import { activePromo, promoHref } from './promo';
+import { QUIET_PRESETS, quietPrefs, quietStatus } from './quiet';
+import { openPlayReview } from './rate';
 import { DEPTR_URL, cleanText, currentStatus, hasRoutes, prefsSummary, routeLists, rowLabel, statusTitle, transportPrefs } from './metro';
 import { BrandCross, Btn, Card, ExtLink, Label, Legend, QueueGrid, Segmented, Strip, T, ToggleRow } from './components';
 import { CHECK_URLS, OPERATORS, QUEUES, SITE, SITE_NEWS, loadNews, needsGroup, norm, opMode, statusNow } from './data';
@@ -661,7 +663,7 @@ export function TransportPicker({ c, visible, settings, data, onSave, onClose })
             </Card>
             <RouteChips c={c} label="Трамваї" all={lists.tram} value={p.tram} onChange={(v) => setP({ ...p, tram: v })} />
             <RouteChips c={c} label="Тролейбуси" all={lists.trol} value={p.trol} onChange={(v) => setP({ ...p, trol: v })} />
-            <T c={c} style={{ color: c.muted, fontSize: 14 }}>Метро — з сайту metro.dp.ua. Трамваї й тролейбуси — з офіційного каналу департаменту транспорту міськради «Транспорт Дніпра».</T>
+            <T c={c} style={{ color: c.muted, fontSize: 14 }}>Дані — з офіційного каналу департаменту транспорту міськради «Транспорт Дніпра». Для метро — ще й із сайту metro.dp.ua.</T>
             <Btn c={c} label="Зберегти" onPress={() => onSave(p)} />
           </ScrollView>
         </View>
@@ -958,6 +960,117 @@ function PromoInner({ c, p, settings, onOpen, onHide }) {
   );
 }
 
+// ---------------- Тихі години ----------------
+const HOURS = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`);
+
+// Вибір години: сітка 6×4, обрана — жовта.
+function TimeSheet({ c, visible, title, value, onPick, onClose }) {
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>
+        <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Закрити" />
+        <View style={{ backgroundColor: c.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 28, gap: 16 }}>
+          <T c={c} display style={{ fontSize: 22, lineHeight: 28 }}>{title}</T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {HOURS.map((h) => {
+              const on = h === value;
+              return (
+                <Pressable key={h} onPress={() => onPick(h)} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={h}
+                  style={({ pressed }) => ({ width: '22.8%', minHeight: 44, borderRadius: 12, alignItems: 'center', justifyContent: 'center',
+                    backgroundColor: on ? c.yellow : c.chip, opacity: pressed ? 0.8 : 1 })}>
+                  <T c={c} style={{ fontSize: 15, fontWeight: on ? '800' : '500', color: on ? '#000000' : c.ink }}>{h}</T>
+                </Pressable>
+              );
+            })}
+          </View>
+          <T c={c} style={{ color: c.muted, fontSize: 14 }}>Години за київським часом.</T>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+// Картка «Тихі години» в налаштуваннях: перемикач, два великі поля часу, готові варіанти, виняток для екстрених.
+export function QuietCard({ c, settings, now, onChange }) {
+  const q = quietPrefs(settings);
+  const [pick, setPick] = useState(null); // 'from' | 'to'
+  const set = (patch) => onChange({ ...settings, quiet: { ...q, ...patch } });
+  const status = quietStatus(q, now.minutes);
+  const TimeBox = ({ which, label }) => (
+    <Pressable onPress={() => setPick(which)} accessibilityRole="button" accessibilityLabel={`${label}: ${q[which]}. Змінити`}
+      style={({ pressed }) => ({ flex: 1, borderRadius: 14, borderWidth: 1, borderColor: c.line, backgroundColor: c.chip, paddingVertical: 10, alignItems: 'center', opacity: pressed ? 0.8 : 1 })}>
+      <T c={c} style={{ color: c.muted, fontSize: 13 }}>{label}</T>
+      <T c={c} display style={{ fontSize: 26, lineHeight: 32 }}>{q[which]}</T>
+    </Pressable>
+  );
+  return (
+    <Card c={c} style={{ paddingVertical: 6, gap: 4 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#496E99', alignItems: 'center', justifyContent: 'center' }}>
+          <T c={c} style={{ color: '#E8DE6D', fontSize: 18, lineHeight: 22 }}>☾</T>
+        </View>
+        <View style={{ flex: 1 }}>
+          <ToggleRow c={c} label="Тихі години" hint={q.on ? status : 'Уночі — без звуку й вібрації'} value={q.on} onChange={(v) => set({ on: v })} />
+        </View>
+      </View>
+      {q.on ? (
+        <View style={{ gap: 12, paddingBottom: 10 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <TimeBox which="from" label="З" />
+            <T c={c} style={{ color: c.muted, fontSize: 20 }}>→</T>
+            <TimeBox which="to" label="До" />
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {QUIET_PRESETS.map((p) => {
+              const on = p.from === q.from && p.to === q.to;
+              return (
+                <Pressable key={p.from + p.to} onPress={() => set(p)} accessibilityRole="button" accessibilityState={{ selected: on }}
+                  style={{ borderRadius: 999, paddingVertical: 7, paddingHorizontal: 12, backgroundColor: on ? c.accent : c.chip }}>
+                  <T c={c} style={{ fontSize: 14, fontWeight: '600', color: on ? c.accentInk : c.ink }}>{p.from}–{p.to}</T>
+                </Pressable>
+              );
+            })}
+          </View>
+          <View style={{ height: 1, backgroundColor: c.line }} />
+          <ToggleRow c={c} label="Екстрені відключення — зі звуком" hint="Навіть у тихі години" value={q.loudEmergency} onChange={(v) => set({ loudEmergency: v })} />
+          <T c={c} style={{ color: c.muted, fontSize: 14, lineHeight: 19 }}>
+            Сповіщення й далі приходитимуть — просто тихо. Зранку ви побачите їх у шторці.
+          </T>
+        </View>
+      ) : null}
+      <TimeSheet c={c} visible={!!pick} title={pick === 'to' ? 'Кінець тихих годин' : 'Початок тихих годин'} value={pick ? q[pick] : ''}
+        onPick={(h) => { set({ [pick]: h }); setPick(null); }} onClose={() => setPick(null)} />
+    </Card>
+  );
+}
+
+// ---------------- Оцінка в Google Play ----------------
+// Нижній аркуш кожен п'ятий запуск, доки людина не перейде до оцінки.
+export function RateSheet({ c, visible, onRate, onLater, onDone }) {
+  return (
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onLater}>
+      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.45)' }}>
+        <Pressable style={{ flex: 1 }} onPress={onLater} accessibilityLabel="Пізніше" />
+        <View style={{ backgroundColor: c.bg, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 22, paddingBottom: 30, gap: 14, alignItems: 'center' }}>
+          <View style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: c.line, marginBottom: 4 }} />
+          <View style={{ flexDirection: 'row', gap: 6 }} accessible={false}>
+            {[0, 1, 2, 3, 4].map((i) => <T key={i} c={c} style={{ fontSize: 34, lineHeight: 40, color: '#E8DE6D' }}>★</T>)}
+          </View>
+          <T c={c} display style={{ fontSize: 22, lineHeight: 28, textAlign: 'center' }}>Оцініть «Світло» в Google Play</T>
+          <T c={c} style={{ color: c.muted, textAlign: 'center', lineHeight: 21 }}>
+            Ваша оцінка й коментар допоможуть іншим дніпрянам знайти застосунок, а нам — зробити його кращим. Це займе хвилину.
+          </T>
+          <Btn c={c} label="Поставити оцінку й коментар" onPress={onRate} style={{ alignSelf: 'stretch', marginTop: 4 }} />
+          <Btn c={c} kind="secondary" label="Пізніше" onPress={onLater} style={{ alignSelf: 'stretch' }} />
+          <Pressable onPress={onDone} accessibilityRole="button" hitSlop={8}>
+            <T c={c} style={{ color: c.muted, fontSize: 14, textDecorationLine: 'underline' }}>Я вже оцінив(-ла)</T>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 // ---------------- Усі черги ----------------
 export function AllScreen({ c, data, settings, now }) {
   const [opId, setOp] = useState(settings.operator);
@@ -1066,7 +1179,7 @@ export function NewsScreen({ c }) {
 }
 
 // ---------------- Налаштування ----------------
-export function SettingsScreen({ c, settings, data, onChange, onReset, onPreview, onChangeQueue, onPickTransport }) {
+export function SettingsScreen({ c, settings, data, now, onChange, onReset, onPreview, onChangeQueue, onPickTransport, onRate }) {
   const set = (patch) => onChange({ ...settings, ...patch });
   const sm = opMode(data, settings.operator);
   const individual = sm.individual;
@@ -1113,9 +1226,10 @@ export function SettingsScreen({ c, settings, data, onChange, onReset, onPreview
         <Segmented c={c} options={REMIND_OPTIONS} value={settings.remind} onChange={(v) => set({ remind: v })} />
         <T c={c} style={{ fontWeight: '600' }}>Нагадувати перед увімкненням світла</T>
         <Segmented c={c} options={REMIND_OPTIONS} value={settings.remindOn || 0} onChange={(v) => set({ remindOn: v })} />
+        {(notificationsAvailable || Platform.OS === 'web') && Platform.OS !== 'ios' && now ? <QuietCard c={c} settings={settings} now={now} onChange={onChange} /> : null}
         <Btn c={c} label="Перевірити сповіщення" onPress={onPreview} />
         <T c={c} style={{ color: c.muted, fontSize: 14, lineHeight: 19 }}>
-          Сповіщення приходять зі звуком і вібрацією. Гучність регулюють кнопки гучності телефона.
+          Сповіщення приходять зі звуком і вібрацією{quietPrefs(settings).on ? ` — крім тихих годин ${quietPrefs(settings).from}–${quietPrefs(settings).to}` : ''}. Гучність регулюють кнопки гучності телефона.
         </T>
         {notificationsAvailable && Platform.OS === 'android' ? (
           <Btn c={c} kind="secondary" label="Налаштування сповіщень телефона" onPress={openNotificationSettings} />
@@ -1133,6 +1247,18 @@ export function SettingsScreen({ c, settings, data, onChange, onReset, onPreview
             <T c={c} style={{ color: c.accent, fontWeight: '600' }}>dnipro.media ›</T>
           </ExtLink>
         </Card>
+        {Platform.OS === 'android' ? (
+          <Pressable onPress={onRate} accessibilityRole="button" accessibilityLabel="Оцінити застосунок у Google Play">
+            <Card c={c} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <T c={c} style={{ fontSize: 22, color: '#E8DE6D' }}>★</T>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <T c={c} style={{ fontWeight: '700' }}>Оцінити застосунок</T>
+                <T c={c} style={{ color: c.muted, fontSize: 14 }}>Оцінка й коментар у Google Play</T>
+              </View>
+              <T c={c} style={{ color: c.accent, fontSize: 22 }}>›</T>
+            </Card>
+          </Pressable>
+        ) : null}
         <Btn c={c} kind="secondary" label="Почати налаштування спочатку" onPress={onReset} />
       </View>
     </Screen>

@@ -6,6 +6,7 @@ import Constants from 'expo-constants';
 import { Linking, Platform } from 'react-native';
 import { OPERATORS, SITE_API, needsGroup, norm, opMode } from './data';
 import { routesKey, transportPrefs } from './metro';
+import { inQuiet, quietKey, quietPrefs } from './quiet';
 import { load, save } from './storage';
 import { addDays, fmtMin, kyivNow } from './time';
 
@@ -52,6 +53,11 @@ async function ensureChannels() {
     name: 'Метро й електротранспорт', importance: N.AndroidImportance.HIGH,
     sound: NOTIFY, enableVibrate: true, vibrationPattern: [0, 250, 150, 250],
   });
+  // Тихі години: сповіщення видно в шторці, але без звуку й вібрації.
+  await N.setNotificationChannelAsync('quiet', {
+    name: 'Тихі години (без звуку)', importance: N.AndroidImportance.DEFAULT,
+    sound: null, enableVibrate: false, vibrationPattern: [0],
+  });
   channelsReady = true;
 }
 
@@ -67,7 +73,8 @@ async function ensureReady() {
   }
 }
 
-const content = (title, body) => ({ title, body, sound: NOTIFY });
+const content = (title, body, quiet = false) => ({ title, body, sound: quiet ? false : NOTIFY });
+const nowMinute = () => kyivNow().minutes;
 
 export async function scheduleReminders(settings, data) {
   if (!N || !settings?.onboarded || !data) return;
@@ -84,9 +91,10 @@ export async function scheduleReminders(settings, data) {
     const at = async (date, minutes, title, body) => {
       const when = kyivToDate(date, minutes);
       if (when.getTime() <= now + 30000) return;
+      const quiet = inQuiet(quietPrefs(settings), minutes);
       await N.scheduleNotificationAsync({
-        content: content(title, body),
-        trigger: { type: N.SchedulableTriggerInputTypes.DATE, date: when, channelId: REMIND },
+        content: content(title, body, quiet),
+        trigger: { type: N.SchedulableTriggerInputTypes.DATE, date: when, channelId: quiet ? 'quiet' : REMIND },
       });
     };
     for (const date of [today, addDays(today, 1)]) {
@@ -128,16 +136,18 @@ export async function sendTest(title, body) {
 }
 
 // Екстрене відключення, яке застосунок побачив сам (запасний шлях до push). Один раз на кожне повідомлення.
-export async function notifyEmergency(alert) {
+export async function notifyEmergency(alert, settings) {
   if (!N || !alert) return;
   const seen = (await load('svitlo.alerts.seen')) || [];
   if (seen.includes(alert.id)) return;
   await save('svitlo.alerts.seen', [...seen.slice(-30), alert.id]);
   if (!(await ensureReady())) return;
   try {
+    const q = quietPrefs(settings);
+    const quiet = inQuiet(q, nowMinute()) && !q.loudEmergency;
     await N.scheduleNotificationAsync({
-      content: { title: alert.title, body: alert.text, sound: ALARM, priority: N.AndroidNotificationPriority?.MAX },
-      trigger: { type: N.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 1, channelId: 'emergency' },
+      content: { title: alert.title, body: alert.text, sound: quiet ? false : ALARM, priority: quiet ? N.AndroidNotificationPriority?.DEFAULT : N.AndroidNotificationPriority?.MAX },
+      trigger: { type: N.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 1, channelId: quiet ? 'quiet' : 'emergency' },
     });
   } catch (e) { /* ігноруємо */ }
 }
@@ -151,7 +161,7 @@ export async function registerPush(settings) {
     const { data: token } = await N.getExpoPushTokenAsync({ projectId });
     const payload = {
       token, operator: settings.operator, queue: settings.queue, groups: 1, // groups: застосунок знає 18 груп ДТЕК (з 29.11.2026)
-      changes: settings.notifyChanges ? 1 : 0, emergency: settings.notifyEmergency ? 1 : 0, metro: transportPrefs(settings).metro ? 1 : 0, routes: routesKey(transportPrefs(settings)), platform: Platform.OS,
+      changes: settings.notifyChanges ? 1 : 0, emergency: settings.notifyEmergency ? 1 : 0, metro: transportPrefs(settings).metro ? 1 : 0, routes: routesKey(transportPrefs(settings)), quiet: quietKey(quietPrefs(settings)), platform: Platform.OS,
     };
     const last = await load(PUSH_KEY);
     const day = new Date().toISOString().slice(0, 10);

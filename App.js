@@ -6,7 +6,8 @@ import { BrandCross, T } from './src/components';
 import { OPERATORS, loadSchedule, norm, needsGroup, opMode } from './src/data';
 import { groupFor } from './src/address';
 import { fetchMetroDirect } from './src/metro';
-import { AllScreen, MyScreen, NewsScreen, Onboarding, QueuePicker, SettingsScreen, TransportPicker } from './src/screens';
+import { AllScreen, MyScreen, NewsScreen, Onboarding, QueuePicker, RateSheet, SettingsScreen, TransportPicker } from './src/screens';
+import { LAUNCH_GAP_MS, openPlayReview, shouldAskRate } from './src/rate';
 import { registerBackground } from './src/background';
 import { applyUpdateIfAny } from './src/updates';
 import { notificationsAvailable, notifyEmergency, registerPush, scheduleReminders, sendTest } from './src/reminders';
@@ -88,6 +89,7 @@ function Main() {
     load(KEY).then((s) => {
       const merged = { ...DEFAULTS, ...(s || {}) };
       if (merged.remind > 30) merged.remind = 30; // раніше був варіант «за 1 год»
+      if (merged.onboarded) { merged.launches = (merged.launches || 0) + 1; save(KEY, merged); } // для прохання оцінити застосунок
       setSettings(merged);
     });
     refresh();
@@ -112,10 +114,38 @@ function Main() {
   const alerts = (data?.alerts || []).filter((a) => a.operator === settings?.operator);
   const alertKey = alerts.map((a) => a.id).join(',');
   useEffect(() => {
-    if (settings?.notifyEmergency && settings?.onboarded) alerts.forEach((a) => notifyEmergency(a));
+    if (settings?.notifyEmergency && settings?.onboarded) alerts.forEach((a) => notifyEmergency(a, settings));
   }, [alertKey, settings?.notifyEmergency]);
 
   const update = useCallback((s) => { setSettings(s); save(KEY, s); }, []);
+
+  // Повернення в застосунок після 30 хв перерви — теж «запуск».
+  const bgAt = useRef(0);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'background') bgAt.current = Date.now();
+      if (st === 'active' && bgAt.current && Date.now() - bgAt.current >= LAUNCH_GAP_MS) {
+        bgAt.current = 0;
+        setSettings((prev) => {
+          if (!prev?.onboarded) return prev;
+          const n = { ...prev, launches: (prev.launches || 0) + 1 };
+          save(KEY, n);
+          return n;
+        });
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Прохання оцінити — через кілька секунд після запуску, щоб людина спершу побачила свій графік.
+  const [rateReady, setRateReady] = useState(false);
+  useEffect(() => {
+    setRateReady(false);
+    const t = setTimeout(() => setRateReady(true), 4000);
+    return () => clearTimeout(t);
+  }, [settings?.launches]);
+  const rateLater = () => update({ ...settings, rateAskedAt: settings.launches });
+  const rateNow = () => { update({ ...settings, rated: true }); openPlayReview(); };
 
   // Картку закрили в попередній версії (без часу) — запам'ятовуємо «закрили зараз», і через 3 дні вона повернеться.
   useEffect(() => {
@@ -198,7 +228,7 @@ function Main() {
           {tab === 'all' ? <AllScreen c={c} data={data} settings={settings} now={now} /> : null}
           {tab === 'news' ? <NewsScreen c={c} /> : null}
           {tab === 'settings' ? (
-            <SettingsScreen c={c} settings={settings} data={data} onChange={update} onPreview={preview} onChangeQueue={() => setPicker(true)} onPickTransport={() => setTransportOpen(true)}
+            <SettingsScreen c={c} settings={settings} data={data} now={now} onChange={update} onPreview={preview} onRate={rateNow} onChangeQueue={() => setPicker(true)} onPickTransport={() => setTransportOpen(true)}
               onReset={() => { remove(KEY); setSettings({ ...DEFAULTS }); setTab('my'); }} />
           ) : null}
         </View>
@@ -219,6 +249,8 @@ function Main() {
       <TransportPicker c={c} visible={transportOpen} settings={settings} data={data} onClose={() => setTransportOpen(false)}
         onSave={(p) => { update({ ...settings, transport: p, notifyMetro: undefined }); setTransportOpen(false); }} />
       <QueuePicker c={c} visible={!!picker} address={picker === 'address'} settings={settings} data={data} onPick={pick} onClose={() => setPicker(false)} />
+      <RateSheet c={c} visible={rateReady && !picker && !transportOpen && shouldAskRate(settings)} onRate={rateNow} onLater={rateLater}
+        onDone={() => update({ ...settings, rated: true })} />
       <Toast c={c} toast={toast} onHide={() => setToast(null)} />
       <StatusBar style="auto" />
     </View>
