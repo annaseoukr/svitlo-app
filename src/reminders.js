@@ -3,7 +3,7 @@
 //  - Про новий графік і екстрені відключення сповіщає сайт (push через сервіс Expo), навіть коли застосунок закритий.
 //  - Звичайні сповіщення: один нейтральний звук і вібрація. Екстрені — окремий гучніший звук, змінити не можна.
 import Constants from 'expo-constants';
-import { Linking, Platform } from 'react-native';
+import { AppState, Linking, Platform } from 'react-native';
 import { OPERATORS, SITE_API, needsGroup, norm, opMode } from './data';
 import { routesKey, transportPrefs } from './metro';
 import { inQuiet, quietKey, quietPrefs } from './quiet';
@@ -26,6 +26,8 @@ const NOTIFY = 'notify.wav';
 const ALARM = 'alarm.wav';
 const LEGACY = ['reminders', 'remind-default', 'remind-signal', 'remind-bell', 'remind-sound', 'remind-vibrate', 'remind-screen'];
 const PUSH_KEY = 'svitlo.push.v1';
+const CHANNELS_KEY = 'svitlo.channels.v2';
+const PLAN_KEY = 'svitlo.plan.v1';
 
 // Дата за Києвом + хвилини від початку доби → момент часу.
 function kyivToDate(iso, minutes) {
@@ -40,7 +42,10 @@ function kyivToDate(iso, minutes) {
 let channelsReady = false;
 async function ensureChannels() {
   if (!N || channelsReady || Platform.OS !== 'android') return;
-  for (const id of LEGACY) { try { await N.deleteNotificationChannelAsync(id); } catch (e) { /* немає — і добре */ } }
+  if (!(await load(CHANNELS_KEY))) {   // старі канали прибираємо один раз, а не при кожному запуску
+    for (const id of LEGACY) { try { await N.deleteNotificationChannelAsync(id); } catch (e) { /* немає — і добре */ } }
+    await save(CHANNELS_KEY, 1);
+  }
   await N.setNotificationChannelAsync(REMIND, {
     name: 'Графіки й нагадування', importance: N.AndroidImportance.HIGH,
     sound: NOTIFY, enableVibrate: true, vibrationPattern: [0, 250, 150, 250],
@@ -61,12 +66,14 @@ async function ensureChannels() {
   channelsReady = true;
 }
 
-async function ensureReady() {
+// ask: просити дозвіл на сповіщення. Лише коли людина бачить застосунок —
+// у фоні (оновлення кожні 30 хв) запит дозволу неможливий і лише гальмує телефон.
+async function ensureReady(ask = false) {
   if (!N) return false;
   try {
     await ensureChannels();
     let { status } = await N.getPermissionsAsync();
-    if (status !== 'granted') ({ status } = await N.requestPermissionsAsync());
+    if (status !== 'granted' && ask && AppState.currentState === 'active') ({ status } = await N.requestPermissionsAsync());
     return status === 'granted';
   } catch (e) {
     return false;
@@ -79,23 +86,37 @@ const nowMinute = () => kyivNow().minutes;
 export async function scheduleReminders(settings, data) {
   if (!N || !settings?.onboarded || !data) return;
   try {
+    // Спершу складаємо план, і лише якщо він змінився — переплановуємо.
+    // Раніше всі нагадування скасовувались і ставились заново кожні 5 хв — це зайве навантаження на телефон.
+    const plan = [];
+    if ((settings.remind || settings.remindOn) && !needsGroup(data, settings)) buildPlan(plan, settings, data);
+    const key = JSON.stringify(plan.map((x) => [x.when.getTime(), x.title, x.body, x.quiet]));
+    if (key === (await load(PLAN_KEY))) return;
+    const ready = plan.length ? await ensureReady() : true;
     await N.cancelAllScheduledNotificationsAsync();
-    if (!settings.remind && !settings.remindOn) return;
-    if (needsGroup(data, settings)) return; // ДТЕК: стара черга не діє, поки людина не обрала нову групу
-    if (!(await ensureReady())) return;
+    if (plan.length && ready) {
+      for (const x of plan) {
+        await N.scheduleNotificationAsync({
+          content: content(x.title, x.body, x.quiet),
+          trigger: { type: N.SchedulableTriggerInputTypes.DATE, date: x.when, channelId: x.quiet ? 'quiet' : REMIND },
+        });
+      }
+    }
+    if (ready) await save(PLAN_KEY, key);   // без дозволу план не запам'ятовуємо — щоб поставити нагадування, щойно дозвіл з'явиться
+  } catch (e) { /* не вдалося запланувати — застосунок працює далі */ }
+}
+
+function buildPlan(plan, settings, data) {
+  {
     const op = OPERATORS[settings.operator];
     const word = opMode(data, settings.operator).word;
     const days = data.operators?.[settings.operator]?.days || {};
     const today = kyivNow().date;
     const now = Date.now();
-    const at = async (date, minutes, title, body) => {
+    const at = (date, minutes, title, body) => {
       const when = kyivToDate(date, minutes);
       if (when.getTime() <= now + 30000) return;
-      const quiet = inQuiet(quietPrefs(settings), minutes);
-      await N.scheduleNotificationAsync({
-        content: content(title, body, quiet),
-        trigger: { type: N.SchedulableTriggerInputTypes.DATE, date: when, channelId: quiet ? 'quiet' : REMIND },
-      });
+      plan.push({ when, title, body, quiet: inQuiet(quietPrefs(settings), minutes) });
     };
     for (const date of [today, addDays(today, 1)]) {
       const day = days[date];
@@ -107,23 +128,23 @@ export async function scheduleReminders(settings, data) {
       for (const iv of norm(day.queues?.[settings.queue])) {
         // перед вимкненням (якщо світла не було вже з учорашнього вечора — не нагадуємо)
         if (settings.remind && !(iv.s === 0 && prevEndsAtMidnight)) {
-          await at(date, iv.s - settings.remind, `Через ${settings.remind} хв відключення`,
+          at(date, iv.s - settings.remind, `Через ${settings.remind} хв відключення`,
             `${word} ${settings.queue} · ${op.short} · ${iv.from}–${iv.to}`);
         }
         // перед увімкненням (якщо відключення не триває далі через північ)
         if (settings.remindOn && !(iv.e === 1440 && nextStartsAtMidnight)) {
-          await at(date, iv.e - settings.remindOn, `Через ${settings.remindOn} хв увімкнуть світло`,
+          at(date, iv.e - settings.remindOn, `Через ${settings.remindOn} хв увімкнуть світло`,
             `${word} ${settings.queue} · ${op.short} · за графіком о ${fmtMin(iv.e)}`);
         }
       }
     }
-  } catch (e) { /* не вдалося запланувати — застосунок працює далі */ }
+  }
 }
 
 // Перевірка сповіщень — через 3 секунди.
 export async function sendTest(title, body) {
   if (!N) return false;
-  if (!(await ensureReady())) return false;
+  if (!(await ensureReady(true))) return false;
   try {
     await N.scheduleNotificationAsync({
       content: content(title, body),
@@ -156,7 +177,7 @@ export async function notifyEmergency(alert, settings) {
 export async function registerPush(settings) {
   if (!N || !settings?.onboarded) return;
   try {
-    if (!(await ensureReady())) return;
+    if (!(await ensureReady(true))) return;
     const projectId = Constants?.expoConfig?.extra?.eas?.projectId;
     const { data: token } = await N.getExpoPushTokenAsync({ projectId });
     const payload = {

@@ -2,12 +2,14 @@
 const TZ = 'Europe/Kyiv';
 const pad = (n) => String(n).padStart(2, '0');
 
+let FMT = null;
 export function kyivNow(d = new Date()) {
   try {
-    const f = new Intl.DateTimeFormat('en-CA', {
+    // Форматувальник створюємо один раз: на Android це дорога операція, а викликається вона часто.
+    const f = FMT || (FMT = new Intl.DateTimeFormat('en-CA', {
       timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
       hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-    });
+    }));
     const p = {};
     f.formatToParts(d).forEach((x) => { p[x.type] = x.value; });
     return { date: `${p.year}-${p.month}-${p.day}`, minutes: (Number(p.hour) % 24) * 60 + Number(p.minute) };
