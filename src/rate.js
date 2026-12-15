@@ -1,9 +1,9 @@
-// Прохання оцінити застосунок у Google Play: кожен п'ятий запуск (5-й, 10-й, 15-й…),
+// Прохання оцінити застосунок у Google Play: кожен третій запуск (3-й, 6-й, 9-й…),
 // доки людина не перейде до оцінки або не скаже, що вже оцінила.
 import { Linking, Platform } from 'react-native';
 
 export const PLAY_ID = 'media.dnipro.svitlo';
-const EVERY = 5;
+const EVERY = 3;
 
 // «Запуск» — відкриття застосунку або повернення в нього після 30 хв перерви.
 export const LAUNCH_GAP_MS = 30 * 60 * 1000;

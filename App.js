@@ -224,8 +224,9 @@ function Main() {
         <View style={{ flex: 1 }}>
           {tab === 'my' ? <MyScreen c={c} data={data} settings={settings} now={now} alerts={alerts} metro={metro} onPickTransport={() => setTransportOpen(true)} onDismissHint={() => update({ ...settings, transportHint: false })}
             onPromoOpen={(id) => { if (!(settings.promoClicked || []).includes(id)) update({ ...settings, promoClicked: [...(settings.promoClicked || []), id] }); }}
+            onRate={rateNow} onRated={() => update({ ...settings, rated: true })}
             onPromoHide={(id) => update({ ...settings, promoHiddenAt: { ...(settings.promoHiddenAt || {}), [id]: Date.now() } })} onChangeQueue={() => setPicker(true)} onFindAddress={() => setPicker('address')} /> : null}
-          {tab === 'all' ? <AllScreen c={c} data={data} settings={settings} now={now} /> : null}
+          {tab === 'all' ? <AllScreen c={c} data={data} settings={settings} now={now} onRate={rateNow} onRated={() => update({ ...settings, rated: true })} /> : null}
           {tab === 'news' ? <NewsScreen c={c} /> : null}
           {tab === 'settings' ? (
             <SettingsScreen c={c} settings={settings} data={data} now={now} onChange={update} onPreview={preview} onRate={rateNow} onChangeQueue={() => setPicker(true)} onPickTransport={() => setTransportOpen(true)}

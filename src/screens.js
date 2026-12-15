@@ -6,7 +6,7 @@ import { QUIET_PRESETS, quietPrefs, quietStatus } from './quiet';
 import { openPlayReview } from './rate';
 import { DEPTR_URL, cleanText, currentStatus, hasRoutes, prefsSummary, routeLists, rowLabel, statusTitle, transportPrefs } from './metro';
 import { BrandCross, Btn, Card, ExtLink, Label, Legend, QueueGrid, Segmented, Strip, T, ToggleRow } from './components';
-import { CHECK_URLS, OPERATORS, QUEUES, SITE, SITE_NEWS, loadNews, needsGroup, norm, opMode, statusNow } from './data';
+import { CHECK_URLS, OPERATORS, QUEUES, SITE_NEWS, loadNews, needsGroup, norm, opMode, statusNow } from './data';
 import { notificationsAvailable, openNotificationSettings } from './reminders';
 import { addDays, fmtDate, fmtDuration, fmtUpdated, weekday } from './time';
 
@@ -692,8 +692,13 @@ export function AlertBanner({ c, alert }) {
   );
 }
 
-export function MyScreen({ c, data, settings, now, alerts = [], metro = null, onChangeQueue, onFindAddress, onPickTransport, onDismissHint, onPromoOpen, onPromoHide }) {
-  const promo = <PromoCard c={c} data={data} settings={settings} now={now} onOpen={onPromoOpen} onHide={onPromoHide} />;
+export function MyScreen({ c, data, settings, now, alerts = [], metro = null, onChangeQueue, onFindAddress, onPickTransport, onDismissHint, onPromoOpen, onPromoHide, onRate, onRated }) {
+  const promo = (
+    <>
+      <RateCard c={c} settings={settings} onRate={onRate} onDone={onRated} />
+      <PromoCard c={c} data={data} settings={settings} now={now} onOpen={onPromoOpen} onHide={onPromoHide} />
+    </>
+  );
   const [which, setWhich] = useState('today');
   const op = OPERATORS[settings.operator];
   const days = data?.operators?.[settings.operator]?.days || {};
@@ -1033,13 +1038,33 @@ export function QuietCard({ c, settings, now, onChange }) {
           </View>
           <View style={{ height: 1, backgroundColor: c.line }} />
           <ToggleRow c={c} label="Екстрені відключення — зі звуком" hint="Навіть у тихі години" value={q.loudEmergency} onChange={(v) => set({ loudEmergency: v })} />
-          <T c={c} style={{ color: c.muted, fontSize: 14, lineHeight: 19 }}>
-            Сповіщення й далі приходитимуть — просто тихо. Зранку ви побачите їх у шторці.
-          </T>
         </View>
       ) : null}
       <TimeSheet c={c} visible={!!pick} title={pick === 'to' ? 'Кінець тихих годин' : 'Початок тихих годин'} value={pick ? q[pick] : ''}
         onPick={(h) => { set({ [pick]: h }); setPick(null); }} onClose={() => setPick(null)} />
+    </Card>
+  );
+}
+
+// ---------------- Відгук у Google Play: картка на головному й «Усі черги» ----------------
+// Видно, доки людина не перейде до відгуку або не скаже, що вже залишила його.
+export function RateCard({ c, settings, onRate, onDone }) {
+  if (Platform.OS !== 'android' || settings?.rated) return null;
+  return (
+    <Card c={c} style={{ gap: 10, borderWidth: 2, borderColor: c.yellow }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <View style={{ flexDirection: 'row', gap: 2 }} accessible={false}>
+          {[0, 1, 2, 3, 4].map((i) => <T key={i} c={c} style={{ fontSize: 20, lineHeight: 24, color: '#E8DE6D' }}>★</T>)}
+        </View>
+      </View>
+      <T c={c} style={{ fontWeight: '800', fontSize: 18, lineHeight: 23 }}>Залиште відгук про «Світло»</T>
+      <T c={c} style={{ color: c.muted, fontSize: 15, lineHeight: 21 }}>
+        Кілька слів у Google Play допоможуть іншим дніпрянам знайти застосунок, а нам — зробити його кращим.
+      </T>
+      <Btn c={c} label="Залишити відгук" onPress={onRate} />
+      <Pressable onPress={onDone} accessibilityRole="button" hitSlop={8} style={{ alignSelf: 'center' }}>
+        <T c={c} style={{ color: c.muted, fontSize: 14, textDecorationLine: 'underline' }}>Я вже залишив(-ла) відгук</T>
+      </Pressable>
     </Card>
   );
 }
@@ -1056,14 +1081,14 @@ export function RateSheet({ c, visible, onRate, onLater, onDone }) {
           <View style={{ flexDirection: 'row', gap: 6 }} accessible={false}>
             {[0, 1, 2, 3, 4].map((i) => <T key={i} c={c} style={{ fontSize: 34, lineHeight: 40, color: '#E8DE6D' }}>★</T>)}
           </View>
-          <T c={c} display style={{ fontSize: 22, lineHeight: 28, textAlign: 'center' }}>Оцініть «Світло» в Google Play</T>
+          <T c={c} display style={{ fontSize: 22, lineHeight: 28, textAlign: 'center' }}>Будь ласка, залиште відгук</T>
           <T c={c} style={{ color: c.muted, textAlign: 'center', lineHeight: 21 }}>
-            Ваша оцінка й коментар допоможуть іншим дніпрянам знайти застосунок, а нам — зробити його кращим. Це займе хвилину.
+            Оцінка й кілька слів про «Світло» в Google Play допоможуть іншим дніпрянам знайти застосунок, а нам — зробити його кращим. Це займе хвилину.
           </T>
-          <Btn c={c} label="Поставити оцінку й коментар" onPress={onRate} style={{ alignSelf: 'stretch', marginTop: 4 }} />
+          <Btn c={c} label="Залишити відгук" onPress={onRate} style={{ alignSelf: 'stretch', marginTop: 4 }} />
           <Btn c={c} kind="secondary" label="Пізніше" onPress={onLater} style={{ alignSelf: 'stretch' }} />
           <Pressable onPress={onDone} accessibilityRole="button" hitSlop={8}>
-            <T c={c} style={{ color: c.muted, fontSize: 14, textDecorationLine: 'underline' }}>Я вже оцінив(-ла)</T>
+            <T c={c} style={{ color: c.muted, fontSize: 14, textDecorationLine: 'underline' }}>Я вже залишив(-ла) відгук</T>
           </Pressable>
         </View>
       </View>
@@ -1072,7 +1097,7 @@ export function RateSheet({ c, visible, onRate, onLater, onDone }) {
 }
 
 // ---------------- Усі черги ----------------
-export function AllScreen({ c, data, settings, now }) {
+export function AllScreen({ c, data, settings, now, onRate, onRated }) {
   const [opId, setOp] = useState(settings.operator);
   const [which, setWhich] = useState('today');
   const today = now.date;
@@ -1126,6 +1151,7 @@ export function AllScreen({ c, data, settings, now }) {
           <T c={c} style={{ color: c.muted, fontSize: 14, paddingTop: 6 }}>Оновлено {fmtUpdated(day.updated_at, today)} · {op.short}</T>
         </Card>
       )}
+      <RateCard c={c} settings={settings} onRate={onRate} onDone={onRated} />
     </Screen>
   );
 }
@@ -1237,16 +1263,6 @@ export function SettingsScreen({ c, settings, data, now, onChange, onReset, onPr
       </View>
 
       <View style={{ gap: 10 }}>
-        <Label c={c}>Про застосунок</Label>
-        <Card c={c} style={{ gap: 10 }}>
-          <T c={c}>Застосунок Dnipro media. Графіки беремо з офіційних каналів ЦЕК і ДТЕК, редакція перевіряє дані.</T>
-          <T c={c} style={{ color: c.muted, fontSize: 14 }}>
-            Застосунок не просить імені чи телефону й не визначає місцезнаходження. Якщо ви шукаєте групу ДТЕК за адресою, адреса йде лише до довідника адрес YASNO і зберігається тільки на телефоні. Щоб надсилати сповіщення, він передає на сайт Dnipro media лише анонімний код сповіщень, оператора й чергу.
-          </T>
-          <ExtLink href={SITE}>
-            <T c={c} style={{ color: c.accent, fontWeight: '600' }}>dnipro.media ›</T>
-          </ExtLink>
-        </Card>
         {Platform.OS === 'android' ? (
           <Pressable onPress={onRate} accessibilityRole="button" accessibilityLabel="Оцінити застосунок у Google Play">
             <Card c={c} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
