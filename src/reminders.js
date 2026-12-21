@@ -90,20 +90,45 @@ export async function scheduleReminders(settings, data) {
     // Раніше всі нагадування скасовувались і ставились заново кожні 5 хв — це зайве навантаження на телефон.
     const plan = [];
     if ((settings.remind || settings.remindOn) && !needsGroup(data, settings)) buildPlan(plan, settings, data);
-    const key = JSON.stringify(plan.map((x) => [x.when.getTime(), x.title, x.body, x.quiet]));
+    ratePlan(plan, settings);
+    const key = JSON.stringify(plan.map((x) => [x.when.getTime(), x.title, x.body, x.quiet, x.data?.type || '']));
     if (key === (await load(PLAN_KEY))) return;
     const ready = plan.length ? await ensureReady() : true;
     await N.cancelAllScheduledNotificationsAsync();
     if (plan.length && ready) {
       for (const x of plan) {
         await N.scheduleNotificationAsync({
-          content: content(x.title, x.body, x.quiet),
+          content: { ...content(x.title, x.body, x.quiet), ...(x.data ? { data: x.data } : {}) },
           trigger: { type: N.SchedulableTriggerInputTypes.DATE, date: x.when, channelId: x.quiet ? 'quiet' : REMIND },
         });
       }
     }
     if (ready) await save(PLAN_KEY, key);   // без дозволу план не запам'ятовуємо — щоб поставити нагадування, щойно дозвіл з'явиться
   } catch (e) { /* не вдалося запланувати — застосунок працює далі */ }
+}
+
+// Прохання про відгук сповіщенням: не раніше ніж через 3 дні користування, у спокійний вечірній час (19:00),
+// не більше двох разів (через 3 і через 14 днів), доки людина не залишила відгук.
+const RATE_NOTIFY_DAYS = [3, 14];
+function ratePlan(plan, settings) {
+  if (Platform.OS !== 'android' || settings.rated || !settings.firstSeen) return;
+  const now = Date.now();
+  for (const d of RATE_NOTIFY_DAYS) {
+    const day = new Date(settings.firstSeen + d * 86400000);
+    const date = kyivNow(day).date;
+    const when = kyivToDate(date, 19 * 60);
+    if (when.getTime() <= now + 60000) continue;
+    plan.push({ when, title: 'Як вам «Світло»?', body: 'Залиште, будь ласка, відгук у Google Play — це займе хвилину й допоможе іншим дніпрянам 💛',
+      quiet: inQuiet(quietPrefs(settings), 19 * 60), data: { type: 'rate' } });
+    break; // ставимо лише найближче — наступне з'явиться після нього
+  }
+}
+
+// Натискання на сповіщення: відгук — відкрити Google Play; транспорт — відкрити допис.
+export function onNotificationTap(handler) {
+  if (!N?.addNotificationResponseReceivedListener) return () => {};
+  const sub = N.addNotificationResponseReceivedListener((r) => handler(r?.notification?.request?.content?.data || {}));
+  return () => sub.remove();
 }
 
 function buildPlan(plan, settings, data) {

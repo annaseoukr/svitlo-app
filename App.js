@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Animated, Platform, Pressable, View } from 'react-native';
+import { AppState, Animated, Linking, Platform, Pressable, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BrandCross, T } from './src/components';
 import { OPERATORS, loadSchedule, norm, needsGroup, opMode } from './src/data';
@@ -10,7 +10,7 @@ import { AllScreen, MyScreen, NewsScreen, Onboarding, QueuePicker, RateSheet, Se
 import { LAUNCH_GAP_MS, openPlayReview, shouldAskRate } from './src/rate';
 import { registerBackground } from './src/background';
 import { applyUpdateIfAny } from './src/updates';
-import { notificationsAvailable, notifyEmergency, registerPush, scheduleReminders, sendTest } from './src/reminders';
+import { notificationsAvailable, notifyEmergency, onNotificationTap, registerPush, scheduleReminders, sendTest } from './src/reminders';
 import { load, remove, save } from './src/storage';
 import { useColors } from './src/theme';
 import { addDays, fmtDate, kyivNow } from './src/time';
@@ -89,7 +89,9 @@ function Main() {
     load(KEY).then((s) => {
       const merged = { ...DEFAULTS, ...(s || {}) };
       if (merged.remind > 30) merged.remind = 30; // раніше був варіант «за 1 год»
-      if (merged.onboarded) { merged.launches = (merged.launches || 0) + 1; save(KEY, merged); } // для прохання оцінити застосунок
+      if (!merged.firstSeen) merged.firstSeen = Date.now(); // від цієї дати рахуємо, коли попросити відгук сповіщенням
+      if (merged.onboarded) merged.launches = (merged.launches || 0) + 1; // для прохання оцінити застосунок
+      save(KEY, merged);
       setSettings(merged);
     });
     refresh();
@@ -145,6 +147,16 @@ function Main() {
     return () => clearTimeout(t);
   }, [settings?.launches]);
   const rateLater = () => update({ ...settings, rateAskedAt: settings.launches });
+
+  // Натиснули на сповіщення: «залиште відгук» — відкриваємо Google Play; транспорт — допис каналу чи сайт метро.
+  useEffect(() => onNotificationTap((d) => {
+    if (d.type === 'rate') {
+      setSettings((prev) => { if (!prev) return prev; const n = { ...prev, rated: true }; save(KEY, n); return n; });
+      openPlayReview();
+    } else if ((d.type === 'transport' || d.type === 'metro') && typeof d.url === 'string' && /^https:\/\//.test(d.url)) {
+      Linking.openURL(d.url).catch(() => {});
+    }
+  }), []);
   const rateNow = () => { update({ ...settings, rated: true }); openPlayReview(); };
 
   // Картку закрили в попередній версії (без часу) — запам'ятовуємо «закрили зараз», і через 3 дні вона повернеться.
