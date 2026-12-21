@@ -179,6 +179,11 @@ function Main() {
 
   const pick = (operator, queue, addr = null) => {
     const groups = opMode(data, operator).groups;
+    if (picker === 'second') {   // друге місце: робота, батьки
+      update({ ...settings, place2: { operator, queue, addr: groups ? addr : null } });
+      setPicker(false);
+      return;
+    }
     update({ ...settings, operator, queue, addr: groups ? addr : null, addrCheckedAt: addr ? Date.now() : 0, dtekGroups: groups ? true : settings.dtekGroups });
     setPicker(false);
   };
@@ -237,6 +242,7 @@ function Main() {
           {tab === 'my' ? <MyScreen c={c} data={data} settings={settings} now={now} alerts={alerts} metro={metro} onPickTransport={() => setTransportOpen(true)} onDismissHint={() => update({ ...settings, transportHint: false })}
             onPromoOpen={(id) => { if (!(settings.promoClicked || []).includes(id)) update({ ...settings, promoClicked: [...(settings.promoClicked || []), id] }); }}
             onRate={rateNow} onRated={() => update({ ...settings, rated: true })}
+            onPlace2={() => setPicker('second')} onRemovePlace2={() => update({ ...settings, place2: null })}
             onPromoHide={(id) => update({ ...settings, promoHiddenAt: { ...(settings.promoHiddenAt || {}), [id]: Date.now() } })} onChangeQueue={() => setPicker(true)} onFindAddress={() => setPicker('address')} /> : null}
           {tab === 'all' ? <AllScreen c={c} data={data} settings={settings} now={now} onRate={rateNow} onRated={() => update({ ...settings, rated: true })} /> : null}
           {tab === 'news' ? <NewsScreen c={c} /> : null}
@@ -261,7 +267,8 @@ function Main() {
       </View>
       <TransportPicker c={c} visible={transportOpen} settings={settings} data={data} onClose={() => setTransportOpen(false)}
         onSave={(p) => { update({ ...settings, transport: p, notifyMetro: undefined }); setTransportOpen(false); }} />
-      <QueuePicker c={c} visible={!!picker} address={picker === 'address'} settings={settings} data={data} onPick={pick} onClose={() => setPicker(false)} />
+      <QueuePicker c={c} visible={!!picker} address={picker === 'address'} data={data} onPick={pick} onClose={() => setPicker(false)}
+        settings={picker === 'second' && settings?.place2 ? { ...settings, operator: settings.place2.operator } : settings} />
       <RateSheet c={c} visible={rateReady && !picker && !transportOpen && shouldAskRate(settings)} onRate={rateNow} onLater={rateLater}
         onDone={() => update({ ...settings, rated: true })} />
       <Toast c={c} toast={toast} onHide={() => setToast(null)} />

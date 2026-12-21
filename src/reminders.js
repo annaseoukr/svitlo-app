@@ -132,34 +132,38 @@ export function onNotificationTap(handler) {
 }
 
 function buildPlan(plan, settings, data) {
-  {
-    const op = OPERATORS[settings.operator];
-    const word = opMode(data, settings.operator).word;
-    const days = data.operators?.[settings.operator]?.days || {};
-    const today = kyivNow().date;
-    const now = Date.now();
-    const at = (date, minutes, title, body) => {
-      const when = kyivToDate(date, minutes);
-      if (when.getTime() <= now + 30000) return;
-      plan.push({ when, title, body, quiet: inQuiet(quietPrefs(settings), minutes) });
-    };
+  // Нагадування — для основного місця й, якщо його додано, для другого (робота, батьки).
+  const places = [{ operator: settings.operator, queue: settings.queue, prefix: '' }];
+  if (settings.place2?.queue && settings.place2?.operator) places.push({ ...settings.place2, prefix: 'Друге місце · ' });
+  const today = kyivNow().date;
+  const now = Date.now();
+  const at = (date, minutes, title, body) => {
+    const when = kyivToDate(date, minutes);
+    if (when.getTime() <= now + 30000) return;
+    plan.push({ when, title, body, quiet: inQuiet(quietPrefs(settings), minutes) });
+  };
+  for (const pl of places) {
+    const op = OPERATORS[pl.operator];
+    if (!op) continue;
+    const word = opMode(data, pl.operator).word;
+    const days = data.operators?.[pl.operator]?.days || {};
     for (const date of [today, addDays(today, 1)]) {
       const day = days[date];
       if (!day || day.status === 'cancelled') continue;
       const next = days[addDays(date, 1)];
-      const nextStartsAtMidnight = norm(next?.queues?.[settings.queue])[0]?.s === 0;
-      const prevIv = norm(days[addDays(date, -1)]?.queues?.[settings.queue]);
+      const nextStartsAtMidnight = norm(next?.queues?.[pl.queue])[0]?.s === 0;
+      const prevIv = norm(days[addDays(date, -1)]?.queues?.[pl.queue]);
       const prevEndsAtMidnight = prevIv.length > 0 && prevIv[prevIv.length - 1].e === 1440;
-      for (const iv of norm(day.queues?.[settings.queue])) {
+      for (const iv of norm(day.queues?.[pl.queue])) {
         // перед вимкненням (якщо світла не було вже з учорашнього вечора — не нагадуємо)
         if (settings.remind && !(iv.s === 0 && prevEndsAtMidnight)) {
-          at(date, iv.s - settings.remind, `Через ${settings.remind} хв відключення`,
-            `${word} ${settings.queue} · ${op.short} · ${iv.from}–${iv.to}`);
+          at(date, iv.s - settings.remind, `${pl.prefix}Через ${settings.remind} хв відключення`,
+            `${word} ${pl.queue} · ${op.short} · ${iv.from}–${iv.to}`);
         }
         // перед увімкненням (якщо відключення не триває далі через північ)
         if (settings.remindOn && !(iv.e === 1440 && nextStartsAtMidnight)) {
-          at(date, iv.e - settings.remindOn, `Через ${settings.remindOn} хв увімкнуть світло`,
-            `${word} ${settings.queue} · ${op.short} · за графіком о ${fmtMin(iv.e)}`);
+          at(date, iv.e - settings.remindOn, `${pl.prefix}Через ${settings.remindOn} хв увімкнуть світло`,
+            `${word} ${pl.queue} · ${op.short} · за графіком о ${fmtMin(iv.e)}`);
         }
       }
     }
@@ -187,6 +191,13 @@ export async function notifyEmergency(alert, settings) {
   const seen = (await load('svitlo.alerts.seen')) || [];
   if (seen.includes(alert.id)) return;
   await save('svitlo.alerts.seen', [...seen.slice(-30), alert.id]);
+  // Якщо телефон зареєстровано на сайті, екстрене надсилає сайт. Власне сповіщення застосунку — лише запасне, інакше приходили два однакові.
+  if (await load(PUSH_KEY)) return;
+  // Без реєстрації: не більше одного сповіщення на оператора за 2 години (одне екстрене буває і в оголошенні, і в новині).
+  const last = (await load('svitlo.alerts.at')) || {};
+  const opKey = alert.operator || '*';
+  if (Date.now() - (last[opKey] || 0) < 2 * 3600000) return;
+  await save('svitlo.alerts.at', { ...last, [opKey]: Date.now() });
   if (!(await ensureReady())) return;
   try {
     const q = quietPrefs(settings);
@@ -207,7 +218,7 @@ export async function registerPush(settings) {
     const { data: token } = await N.getExpoPushTokenAsync({ projectId });
     const payload = {
       token, operator: settings.operator, queue: settings.queue, groups: 1, // groups: застосунок знає 18 груп ДТЕК (з 29.11.2026)
-      changes: settings.notifyChanges ? 1 : 0, emergency: settings.notifyEmergency ? 1 : 0, metro: transportPrefs(settings).metro ? 1 : 0, routes: routesKey(transportPrefs(settings)), quiet: quietKey(quietPrefs(settings)), platform: Platform.OS,
+      changes: settings.notifyChanges ? 1 : 0, emergency: settings.notifyEmergency ? 1 : 0, metro: transportPrefs(settings).metro ? 1 : 0, routes: routesKey(transportPrefs(settings)), quiet: quietKey(quietPrefs(settings)), place2: settings.place2?.queue ? `${settings.place2.operator}:${settings.place2.queue}` : '', platform: Platform.OS,
     };
     const last = await load(PUSH_KEY);
     const day = new Date().toISOString().slice(0, 10);

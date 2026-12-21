@@ -459,7 +459,72 @@ function StatusCard({ c, st, op, emergency }) {
       <T c={c} display style={{ color: fg, fontSize: 32, lineHeight: 38, fontWeight: '900' }}>{title}</T>
       <T c={c} style={{ color: fg, fontSize: 18, lineHeight: 24, fontWeight: '600' }}>{line}</T>
       {extra ? <T c={c} style={{ color: sub, fontSize: 16 }}>{extra}</T> : null}
+      {st.kind === 'on' || st.kind === 'off' ? (
+        <T c={c} style={{ color: sub, fontSize: 13, lineHeight: 18, marginTop: 4 }}>
+          За графіком {op}. Через аварії світла може не бути й поза графіком.
+        </T>
+      ) : null}
     </View>
+  );
+}
+
+// ---------------- Друге місце (робота, батьки) ----------------
+// Компактна картка під основним графіком: стан зараз і відключення на сьогодні.
+export function Place2Card({ c, data, settings, now, alerts = [], onEdit, onRemove }) {
+  const p = settings.place2;
+  if (!p?.queue) return null;
+  const op = OPERATORS[p.operator];
+  if (!op) return null;
+  const mode = opMode(data, p.operator);
+  const days = data?.operators?.[p.operator]?.days || {};
+  const today = now.date;
+  const st = statusNow(days[today], days[addDays(today, 1)], p.queue, now.minutes);
+  const emergency = alerts.find((a) => (a.kind || 'emergency') === 'emergency' && (!a.operator || a.operator === p.operator));
+  const iv = norm(days[today]?.queues?.[p.queue]);
+  let dot = c.muted; let line;
+  if (emergency) { dot = c.warn; line = 'Екстрені відключення — графіки не діють'; }
+  else if (st.kind === 'off') { dot = c.now; line = `Світла немає · увімкнуть о ${st.until}`; }
+  else if (st.kind === 'on' && st.next) { dot = c.onText; line = `Світло має бути · відключення ${st.next}–${st.nextEnd}`; }
+  else if (st.kind === 'on') { dot = c.onText; line = 'Світло має бути · сьогодні відключень більше немає'; }
+  else if (st.kind === 'cancelled') { dot = c.onText; line = 'Відключення на сьогодні скасовано'; }
+  else line = 'Графіка ще немає';
+  return (
+    <Card c={c} style={{ gap: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Label c={c}>Друге місце · {op.short}</Label>
+          <T c={c} style={{ fontWeight: '800', fontSize: 20 }}>{mode.word} {p.queue}</T>
+        </View>
+        <Pressable onPress={onEdit} accessibilityRole="button" accessibilityLabel="Змінити друге місце" hitSlop={8}>
+          <T c={c} style={{ color: c.accent, fontWeight: '600' }}>Змінити</T>
+        </Pressable>
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: dot }} />
+        <T c={c} style={{ flex: 1, fontWeight: '600' }}>{line}</T>
+      </View>
+      {!emergency && iv.length ? (
+        <T c={c} style={{ color: c.muted, fontSize: 14 }}>Сьогодні без світла: {iv.map((x) => `${x.from}–${x.to}`).join(', ')}</T>
+      ) : null}
+      <Pressable onPress={onRemove} accessibilityRole="button" hitSlop={8} style={{ alignSelf: 'flex-start' }}>
+        <T c={c} style={{ color: c.muted, fontSize: 14, textDecorationLine: 'underline' }}>Прибрати друге місце</T>
+      </Pressable>
+    </Card>
+  );
+}
+
+// Посилання «Додати друге місце», доки його немає.
+function AddPlace2({ c, onAdd }) {
+  return (
+    <Pressable onPress={onAdd} accessibilityRole="button" accessibilityLabel="Додати друге місце — роботу чи батьків">
+      <Card c={c} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, borderStyle: 'dashed' }}>
+        <T c={c} style={{ color: c.accent, fontSize: 24, lineHeight: 26, fontWeight: '700' }}>+</T>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T c={c} style={{ fontWeight: '700' }}>Додати друге місце</T>
+          <T c={c} style={{ color: c.muted, fontSize: 14 }}>Робота, батьки чи дача — графік і нагадування для обох адрес</T>
+        </View>
+      </Card>
+    </Pressable>
   );
 }
 
@@ -692,7 +757,7 @@ export function AlertBanner({ c, alert }) {
   );
 }
 
-export function MyScreen({ c, data, settings, now, alerts = [], metro = null, onChangeQueue, onFindAddress, onPickTransport, onDismissHint, onPromoOpen, onPromoHide, onRate, onRated }) {
+export function MyScreen({ c, data, settings, now, alerts = [], metro = null, onChangeQueue, onFindAddress, onPickTransport, onDismissHint, onPromoOpen, onPromoHide, onRate, onRated, onPlace2, onRemovePlace2 }) {
   const promo = (
     <>
       <RateCard c={c} settings={settings} onRate={onRate} onDone={onRated} />
@@ -776,6 +841,10 @@ export function MyScreen({ c, data, settings, now, alerts = [], metro = null, on
       ]} />
       <T c={c} style={{ color: c.muted, marginTop: -6 }}>{weekday(showDate)}, {fmtDate(showDate)}</T>
       <DayBlock c={c} day={days[showDate]} queue={settings.queue} nowMin={which === 'today' ? now.minutes : null} op={op.short} today={today} />
+
+      {settings.place2?.queue
+        ? <Place2Card c={c} data={data} settings={settings} now={now} alerts={alerts} onEdit={onPlace2} onRemove={onRemovePlace2} />
+        : <AddPlace2 c={c} onAdd={onPlace2} />}
 
       <ExtLink href={mode.url}>
         <Card c={c} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
