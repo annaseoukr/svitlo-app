@@ -426,19 +426,19 @@ function StatusCard({ c, st, op, emergency }) {
   if (st.kind === 'off') {
     dark = true;
     title = 'Світла немає';
-    line = `Увімкнуть о ${st.until}${st.tomorrowEnd ? ' завтра' : ''}`;
+    line = `За графіком увімкнуть о ${st.until}${st.tomorrowEnd ? ' завтра' : ''}`;
     extra = `Ще ${fmtDuration(st.left)}`;
   } else if (st.kind === 'on' && st.next) {
     title = 'Світло має бути';
-    line = `Відключення ${st.next}–${st.nextEnd}`;
+    line = `Наступне заплановане відключення: з ${st.next} до ${st.nextEnd}`;
     extra = `Через ${fmtDuration(st.left)}`;
   } else if (st.kind === 'on' && st.nextTomorrow) {
     title = 'Світло має бути';
-    line = 'Сьогодні відключень більше немає';
-    extra = `Завтра з ${st.nextTomorrow}`;
+    line = 'Сьогодні відключень більше не планується';
+    extra = `Наступне заплановане відключення: завтра з ${st.nextTomorrow} до ${st.nextEnd}`;
   } else if (st.kind === 'on') {
     title = 'Світло має бути';
-    line = st.tomorrowKnown ? 'Сьогодні й завтра відключень немає' : 'Сьогодні відключень більше немає';
+    line = st.tomorrowKnown ? 'Сьогодні й завтра відключень не планується' : 'Сьогодні відключень більше не планується';
   } else if (st.kind === 'cancelled') {
     title = 'Графіки скасовано';
     line = `${op} скасував відключення на сьогодні`;
@@ -483,9 +483,10 @@ export function Place2Card({ c, data, settings, now, alerts = [], onEdit, onRemo
   const iv = norm(days[today]?.queues?.[p.queue]);
   let dot = c.muted; let line;
   if (emergency) { dot = c.warn; line = 'Екстрені відключення — графіки не діють'; }
-  else if (st.kind === 'off') { dot = c.now; line = `Світла немає · увімкнуть о ${st.until}`; }
-  else if (st.kind === 'on' && st.next) { dot = c.onText; line = `Світло має бути · відключення ${st.next}–${st.nextEnd}`; }
-  else if (st.kind === 'on') { dot = c.onText; line = 'Світло має бути · сьогодні відключень більше немає'; }
+  else if (st.kind === 'off') { dot = c.now; line = `Світла немає. За графіком увімкнуть о ${st.until}`; }
+  else if (st.kind === 'on' && st.next) { dot = c.onText; line = `Світло має бути. Наступне заплановане відключення: з ${st.next} до ${st.nextEnd}`; }
+  else if (st.kind === 'on' && st.nextTomorrow) { dot = c.onText; line = `Світло має бути. Сьогодні відключень більше не планується, наступне — завтра з ${st.nextTomorrow} до ${st.nextEnd}`; }
+  else if (st.kind === 'on') { dot = c.onText; line = 'Світло має бути. Сьогодні відключень більше не планується'; }
   else if (st.kind === 'cancelled') { dot = c.onText; line = 'Відключення на сьогодні скасовано'; }
   else line = 'Графіка ще немає';
   return (
