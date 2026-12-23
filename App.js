@@ -7,7 +7,7 @@ import { OPERATORS, loadSchedule, norm, needsGroup, opMode } from './src/data';
 import { groupFor } from './src/address';
 import { fetchMetroDirect } from './src/metro';
 import { AllScreen, MyScreen, NewsScreen, Onboarding, QueuePicker, RateSheet, SettingsScreen, TransportPicker } from './src/screens';
-import { LAUNCH_GAP_MS, openPlayReview, shouldAskRate } from './src/rate';
+import { LAUNCH_GAP_MS, inAppReviewAvailable, openPlayReview, shouldAskRate, tryInAppReview } from './src/rate';
 import { registerBackground } from './src/background';
 import { applyUpdateIfAny } from './src/updates';
 import { notificationsAvailable, notifyEmergency, onNotificationTap, registerPush, scheduleReminders, sendTest } from './src/reminders';
@@ -148,6 +148,16 @@ function Main() {
   }, [settings?.launches]);
   const rateLater = () => update({ ...settings, rateAskedAt: settings.launches });
 
+  // Кожен 3-й запуск: у новій збірці — вбудоване вікно Google (зірки й відгук без виходу із застосунку),
+  // у старій — наше вікно з кнопкою на Google Play.
+  const [nativeReview, setNativeReview] = useState(false);
+  useEffect(() => { inAppReviewAvailable().then(setNativeReview); }, []);
+  useEffect(() => {
+    if (!nativeReview || !rateReady || picker || transportOpen || !shouldAskRate(settings)) return;
+    update({ ...settings, rateAskedAt: settings.launches });
+    tryInAppReview();
+  }, [nativeReview, rateReady, settings?.launches]);
+
   // Натиснули на сповіщення: «залиште відгук» — відкриваємо Google Play; транспорт — допис каналу чи сайт метро.
   useEffect(() => onNotificationTap((d) => {
     if (d.type === 'rate') {
@@ -269,7 +279,7 @@ function Main() {
         onSave={(p) => { update({ ...settings, transport: p, notifyMetro: undefined }); setTransportOpen(false); }} />
       <QueuePicker c={c} visible={!!picker} address={picker === 'address'} data={data} onPick={pick} onClose={() => setPicker(false)}
         settings={picker === 'second' && settings?.place2 ? { ...settings, operator: settings.place2.operator } : settings} />
-      <RateSheet c={c} visible={rateReady && !picker && !transportOpen && shouldAskRate(settings)} onRate={rateNow} onLater={rateLater}
+      <RateSheet c={c} visible={!nativeReview && rateReady && !picker && !transportOpen && shouldAskRate(settings)} onRate={rateNow} onLater={rateLater}
         onDone={() => update({ ...settings, rated: true })} />
       <Toast c={c} toast={toast} onHide={() => setToast(null)} />
       <StatusBar style="auto" />

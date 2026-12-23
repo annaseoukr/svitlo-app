@@ -14,6 +14,24 @@ export function shouldAskRate(settings) {
   return n >= EVERY && n % EVERY === 0 && settings.rateAskedAt !== n;
 }
 
+// Нова збірка (1.1.0+): вбудоване вікно оцінки Google — зірки й відгук, не виходячи із застосунку.
+// Google сам вирішує, чи показати його (є ліміт на частоту), тому, якщо вікно недоступне, відкриваємо сторінку в Google Play.
+let StoreReview = null;
+try { StoreReview = require('expo-store-review'); } catch (e) { StoreReview = null; }
+
+// Вбудоване вікно Google (лише 1.1.0+). true — вікно запитано; Google сам вирішує, чи показати (ліміт на частоту).
+export async function inAppReviewAvailable() {
+  try { return !!(StoreReview && (await StoreReview.isAvailableAsync()) && (await StoreReview.hasAction())); } catch (e) { return false; }
+}
+export async function tryInAppReview() {
+  try {
+    if (!(await inAppReviewAvailable())) return false;
+    await StoreReview.requestReview();
+    return true;
+  } catch (e) { return false; }
+}
+
+// Кнопки «Залишити відгук» — завжди сторінка в Google Play: так людина точно побачить, де писати.
 export async function openPlayReview() {
   try {
     await Linking.openURL(`market://details?id=${PLAY_ID}&showAllReviews=true`);
