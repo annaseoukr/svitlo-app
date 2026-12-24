@@ -1,0 +1,78 @@
+# Збірка iOS-версії на EAS і відправлення в App Store Connect (TestFlight).
+# Запуск вручну: Actions → «Збірка для iPhone» → Run workflow.
+# Потрібні секрети репозиторію (Settings → Secrets and variables → Actions):
+#   EXPO_TOKEN          — уже є;
+#   ASC_KEY_P8          — вміст файлу AuthKey_XXXX.p8 (ключ App Store Connect API, роль Admin);
+#   ASC_KEY_ID          — Key ID цього ключа;
+#   ASC_ISSUER_ID       — Issuer ID зі сторінки ключів;
+#   APPLE_TEAM_ID       — Team ID (Membership details на developer.apple.com);
+#   ASC_APP_ID          — Apple ID застосунку в App Store Connect (числа, App Information).
+name: Збірка для iPhone
+on:
+  workflow_dispatch:
+
+jobs:
+  ios:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      EXPO_ASC_API_KEY_PATH: ${{ github.workspace }}/asc-key.p8
+      EXPO_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      EXPO_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      EXPO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      EXPO_APPLE_TEAM_TYPE: COMPANY_OR_ORGANIZATION
+    steps:
+      - uses: actions/checkout@v4
+      - name: Перевірити секрети
+        env:
+          P8: ${{ secrets.ASC_KEY_P8 }}
+          APP: ${{ secrets.ASC_APP_ID }}
+        run: |
+          miss=""
+          [ -z "$P8" ] && miss="$miss ASC_KEY_P8"
+          [ -z "$EXPO_ASC_KEY_ID" ] && miss="$miss ASC_KEY_ID"
+          [ -z "$EXPO_ASC_ISSUER_ID" ] && miss="$miss ASC_ISSUER_ID"
+          [ -z "$EXPO_APPLE_TEAM_ID" ] && miss="$miss APPLE_TEAM_ID"
+          [ -z "$APP" ] && miss="$miss ASC_APP_ID"
+          if [ -n "$miss" ]; then echo "Бракує секретів:$miss"; exit 1; fi
+          printf '%s\n' "$P8" > "$EXPO_ASC_API_KEY_PATH"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          packager: npm
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: npm ci
+      - name: Налаштування для App Store
+        env:
+          APP: ${{ secrets.ASC_APP_ID }}
+        run: |
+          jq '.expo.ios.config.usesNonExemptEncryption = false' app.json > a.tmp && mv a.tmp app.json
+          jq --arg app "$APP" --arg key "$EXPO_ASC_API_KEY_PATH" --arg kid "$EXPO_ASC_KEY_ID" --arg iss "$EXPO_ASC_ISSUER_ID" --arg team "$EXPO_APPLE_TEAM_ID" \
+            '.submit.production.ios = {ascAppId:$app, appleTeamId:$team, ascApiKeyPath:$key, ascApiKeyId:$kid, ascApiKeyIssuerId:$iss}' eas.json > e.tmp && mv e.tmp eas.json
+      - name: Сертифікати iOS (перший запуск створює їх автоматично)
+        run: |
+          sudo apt-get install -y expect >/dev/null
+          cat > creds.exp <<'EXP'
+          set timeout 600
+          spawn eas build --platform ios --profile production --no-wait
+          expect {
+            -re {Do you want to log in to your Apple account} { send "n\r"; exp_continue }
+            -re {\(Y/n\)|\(y/N\)|\? .*›} { send "\r"; exp_continue }
+            -re {Build details|See logs} { }
+            eof
+          }
+          catch wait result
+          exit [lindex $result 3]
+          EXP
+          sed -i 's/^          //' creds.exp
+          if eas build --platform ios --profile production --non-interactive --no-wait --auto-submit; then
+            echo "Збірку запущено (сертифікати вже були)."
+          else
+            echo "Сертифікатів ще немає — створюємо через ключ App Store Connect."
+            expect creds.exp
+          fi
