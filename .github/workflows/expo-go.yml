@@ -1,0 +1,38 @@
+# Тестова версія для iPhone через застосунок Expo Go (без акаунта Apple Developer).
+# Запускається при пуші в гілку expo-go. На Android-користувачів не впливає:
+# оновлення йде в окрему гілку EAS «expo-go» з runtime Expo Go.
+name: Версія для iPhone (Expo Go)
+on:
+  push:
+    branches: [expo-go]
+  workflow_dispatch:
+
+jobs:
+  expo-go:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          packager: npm
+          token: ${{ secrets.EXPO_TOKEN }}
+      - run: npm ci
+      - name: Runtime для Expo Go
+        run: |
+          SDK=$(node -p "require('expo/package.json').version.split('.')[0]")
+          jq --arg rv "exposdk:${SDK}.0.0" '.expo.runtimeVersion = $rv' app.json > app.tmp && mv app.tmp app.json
+          grep -n runtimeVersion app.json
+      - name: Опублікувати для iPhone
+        run: |
+          eas update --branch expo-go --platform ios --environment production --message "Тест на iPhone: $(git log -1 --format=%s)" --non-interactive --json > out.json
+          cat out.json
+          GROUP=$(jq -r '.[0].group' out.json)
+          echo "Посилання для Expo Go: exp://u.expo.dev/2aa5ded2-b729-4fc5-b109-b46c03f165e0/group/${GROUP}"
+          echo "Сторінка з QR: https://expo.dev/accounts/dnipromedias-team/projects/dnipromedia/updates/${GROUP}"
