@@ -13,6 +13,7 @@ import { applyUpdateIfAny } from './src/updates';
 import { notificationsAvailable, notifyEmergency, onNotificationTap, registerPush, scheduleReminders, sendTest } from './src/reminders';
 import { load, remove, save } from './src/storage';
 import { useColors } from './src/theme';
+import { updateWidgets } from './src/widget';
 import { addDays, fmtDate, kyivNow } from './src/time';
 
 const DEFAULTS = { operator: 'cek', queue: '1.1', notifyChanges: true, notifyEmergency: true, transport: { metro: true, tram: [], trol: [] }, remind: 15, remindOn: 0, onboarded: false };
@@ -107,6 +108,9 @@ function Main() {
   // Людина з ДТЕК ще не обрала нову групу (з 29.11.2026 — 18 груп): без нагадувань і сповіщень про зміни для старої черги
   const eff = settings && needsGroup(data, settings) ? { ...settings, queue: '' } : settings;
   useEffect(() => { scheduleReminders(eff, data); }, [settings, data]);
+  // Віджети на головному екрані: перемальовуємо при зміні даних і щочверті години, поки застосунок відкритий.
+  const quarter = Math.floor((now?.minutes ?? 0) / 15);
+  useEffect(() => { if (settings && data) updateWidgets(eff, data); }, [settings, data, quarter]);
 
   // Сайт має знати, куди й про що надсилати сповіщення; фонове оновлення графіка — для нагадувань.
   useEffect(() => { if (settings?.onboarded) { registerPush(eff); registerBackground(); } }, [settings, eff?.queue]);

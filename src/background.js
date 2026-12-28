@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import { loadSchedule } from './data';
 import { scheduleReminders } from './reminders';
 import { load } from './storage';
+import { updateWidgets } from './widget';
 
 export const TASK = 'svitlo-refresh';
 const native = Platform.OS !== 'web';
@@ -17,6 +18,7 @@ if (native) {
       const settings = await load('svitlo.settings.v1');
       const res = await loadSchedule();
       if (settings?.onboarded && res.data && !res.offline) await scheduleReminders(settings, res.data);
+      await updateWidgets(settings, res.data);
       return BackgroundTask.BackgroundTaskResult.Success;
     } catch (e) {
       return BackgroundTask.BackgroundTaskResult.Failed;

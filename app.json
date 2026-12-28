@@ -2,7 +2,7 @@
   "expo": {
     "name": "Світло Дніпро",
     "slug": "dnipromedia",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -53,6 +53,37 @@
             "enableMinifyInReleaseBuilds": true,
             "enableShrinkResourcesInReleaseBuilds": true
           }
+        }
+      ],
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "SvitloSmall",
+              "label": "Світло — статус",
+              "description": "Чи має бути світло і коли наступне відключення",
+              "minWidth": "110dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 2,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000,
+              "previewImage": "./assets/widget-small.png"
+            },
+            {
+              "name": "SvitloWide",
+              "label": "Світло — графік",
+              "description": "Статус і смуга графіка на сьогодні",
+              "minWidth": "250dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000,
+              "previewImage": "./assets/widget-wide.png"
+            }
+          ]
         }
       ]
     ],
