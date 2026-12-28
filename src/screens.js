@@ -5,7 +5,7 @@ import { activePromo, promoHref } from './promo';
 import { QUIET_PRESETS, quietPrefs, quietStatus } from './quiet';
 import { openPlayReview } from './rate';
 import { DEPTR_URL, cleanText, currentStatus, hasRoutes, prefsSummary, routeLists, rowLabel, statusTitle, transportPrefs } from './metro';
-import { BrandCross, Btn, Card, ExtLink, Label, Legend, QueueGrid, Segmented, Strip, T, ToggleRow } from './components';
+import { BrandCross, Btn, Card, ExtLink, Label, Legend, QueueGrid, Segmented, Strip, T, TapStrip, ToggleRow } from './components';
 import { CHECK_URLS, OPERATORS, QUEUES, SITE_NEWS, loadNews, needsGroup, norm, opMode, statusNow } from './data';
 import { notificationsAvailable, openNotificationSettings } from './reminders';
 import { addDays, fmtDate, fmtDuration, fmtUpdated, weekday } from './time';
@@ -552,7 +552,7 @@ function DayBlock({ c, day, queue, nowMin, op, today }) {
   const shown = nowMin == null ? iv : iv.filter((i) => i.e > nowMin);
   return (
     <Card c={c} style={{ gap: 14 }}>
-      <Strip c={c} intervals={iv} nowMin={nowMin} />
+      <TapStrip c={c} intervals={iv} nowMin={nowMin} />
       <Legend c={c} />
       {!iv.length ? (
         <>

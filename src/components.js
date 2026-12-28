@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { Linking, Platform, Pressable, Switch, Text, View } from 'react-native';
 import { fonts } from './theme';
+import { fmtDuration } from './time';
 
 export function T({ c, style, display, children, ...rest }) {
   return (
@@ -137,6 +139,62 @@ export function Strip({ c, intervals, nowMin, height = 30, labels = true, radius
           ))}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+// Смуга, на яку можна натиснути: показує точні години відрізка (відключення чи світло).
+const hhmm = (m) => (m >= 1440 ? '24:00' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+
+export function segmentsOf(intervals) {
+  const out = [];
+  let t = 0;
+  for (const iv of intervals) {
+    if (iv.s > t) out.push({ s: t, e: iv.s, off: false });
+    out.push({ s: Math.max(iv.s, t), e: iv.e, off: true });
+    t = Math.max(t, iv.e);
+  }
+  if (t < 1440) out.push({ s: t, e: 1440, off: false });
+  return out.filter((g) => g.e > g.s);
+}
+
+export function TapStrip({ c, intervals, nowMin }) {
+  const [w, setW] = useState(0);
+  const [sel, setSel] = useState(null);
+  const segs = segmentsOf(intervals);
+  const pick = (x) => {
+    if (!w) return;
+    const m = Math.max(0, Math.min(1439, Math.floor((x / w) * 1440)));
+    const g = segs.find((s) => m >= s.s && m < s.e) || null;
+    setSel(g && sel && g.s === sel.s && g.e === sel.e ? null : g);
+  };
+  const isNow = sel && nowMin != null && nowMin >= sel.s && nowMin < sel.e;
+  return (
+    <View style={{ gap: 10 }}>
+      <Pressable
+        onLayout={(e) => setW(e.nativeEvent.layout.width)}
+        onPress={(e) => { const n = e.nativeEvent || {}; pick(n.locationX ?? n.offsetX ?? 0); }}
+        accessibilityRole="button"
+        accessibilityLabel="Графік на добу. Натисніть на відрізок, щоб побачити точні години"
+      >
+        <View pointerEvents="none">
+          <Strip c={c} intervals={intervals} nowMin={nowMin} />
+        </View>
+        {sel ? (
+          <View pointerEvents="none" style={{ position: 'absolute', top: -3, height: 36, left: `${(sel.s / 1440) * 100}%`, width: `${((sel.e - sel.s) / 1440) * 100}%`, borderWidth: 3, borderColor: c.accent || c.ink, borderRadius: 8 }} />
+        ) : null}
+      </Pressable>
+      {sel ? (
+        <Pressable onPress={() => setSel(null)} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: c.chip, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 }}>
+          <View style={{ width: 14, height: 14, borderRadius: 3, backgroundColor: sel.off ? c.off : c.on }} />
+          <View style={{ flex: 1 }}>
+            <T c={c} style={{ fontWeight: '700', fontSize: 15 }}>{sel.off ? 'Відключення за графіком' : 'Світло має бути'}{isNow ? ' · зараз' : ''}</T>
+            <T c={c} style={{ fontSize: 15, fontVariant: ['tabular-nums'] }}>{hhmm(sel.s)}–{hhmm(sel.e)} · {fmtDuration(sel.e - sel.s)}</T>
+          </View>
+        </Pressable>
+      ) : (
+        <T c={c} style={{ fontSize: 13, lineHeight: 18, color: c.muted }}>Натисніть на смугу, щоб побачити точні години</T>
+      )}
     </View>
   );
 }
